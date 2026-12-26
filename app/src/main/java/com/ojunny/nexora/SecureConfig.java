@@ -30,6 +30,12 @@ final class SecureConfig {
     void saveProfile(String name,boolean speak){prefs.edit().putString("name",name.trim().isEmpty()?"Nexora":name.trim().substring(0,Math.min(name.trim().length(),32))).putBoolean("speak",speak).apply();}
     void markManaged(){prefs.edit().putBoolean("managed",true).apply();}
     String model(){return prefs.getString("model","openclaw/default");}
+    boolean automatic(){return prefs.getBoolean("model_auto",true);}
+    void automatic(boolean v){prefs.edit().putBoolean("model_auto",v).apply();}
+    String manualModel(){return prefs.getString("manual_model",model());}
+    void manualModel(String m){prefs.edit().putString("manual_model",Endpoint.model(m)).apply();}
+    String requestedModel(){return automatic()?"auto":manualModel();}
+
     String name(){return prefs.getString("name","Nexora");}
     boolean speak(){return prefs.getBoolean("speak",true);}
     String token() throws Exception {

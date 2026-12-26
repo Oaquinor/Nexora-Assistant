@@ -12,6 +12,7 @@ final class GatewayClient {
     static JSONObject health(String origin,String token)throws Exception{
         return request(origin,"/health",token,null);
     }
+    static JSONObject models(String origin,String token)throws Exception{return request(origin,"/v1/models",token,null);}
     static void revoke(String origin,String token)throws Exception{
         request(origin,"/v1/session/revoke",token,new JSONObject());
     }
@@ -38,7 +39,8 @@ final class GatewayClient {
             }
         }finally{c.disconnect();}
     }
-    static String chat(String origin,String token,String model,JSONArray messages)throws Exception{
+    static final class ChatResult {final String text,selected;ChatResult(String t,String s){text=t;selected=s;}}
+    static ChatResult chat(String origin,String token,String model,JSONArray messages)throws Exception{
         URI base=Endpoint.parse(origin);
         HttpURLConnection c=(HttpURLConnection)base.resolve("/v1/chat/completions").toURL().openConnection();
         try{
@@ -60,7 +62,8 @@ final class GatewayClient {
                 JSONObject response=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
                 String s=response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content","");
                 if(s.trim().isEmpty())throw new IOException("El agente no devolvió texto.");
-                return s;
+                JSONObject selected=response.optJSONObject("selected");
+                return new ChatResult(s,selected==null?"Agente seleccionado":selected.optString("label","Agente seleccionado"));
             }
         } finally {c.disconnect();}
     }

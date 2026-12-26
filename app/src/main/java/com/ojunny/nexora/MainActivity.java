@@ -20,6 +20,7 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     private static final int BG=0xff0a1020,PANEL=0xff18243c,MUTED=0xffa8b7d0,INK=0xfff4f7ff,ACCENT=0xffb5a8ff,TEAL=0xff67e7ce,SEND=91;
+    private JSONArray modelCatalog=new JSONArray(); private boolean catalogLoading=false; private String catalogStatus="",lastRoute="";
     private ReminderManager reminders; private String pendingReminderId; private long pendingReminderAt;
     private SecureConfig config; private TaskStore tasks; private AutomationStore automations; private boolean pendingTorch; private boolean sessionVerified=false; private LinearLayout root,body,chatRows; private ScrollView chatScroll;
     private EditText input; private TextView connection; private Button send;
@@ -55,10 +56,10 @@ public class MainActivity extends Activity {
         add(root,header,0,12);
         connection=text(sessionVerified?"●  Sesión verificada":config.paired()?"●  Sesión vinculada · por verificar":"●  Modo local  •  sin cuenta vinculada",12,sessionVerified?TEAL:MUTED,true);add(root,connection,0,11);
         body=column();root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        if(target==0)chat();else if(target==1)actions();else if(target==2)taskPage();else if(target==3)connections();else if(target==4)settings();else inbox();
+        if(target==0)chat();else if(target==1)actions();else if(target==2)taskPage();else if(target==3)connections();else if(target==4)settings();else if(target==6)modelPanel();else inbox();
         LinearLayout nav=row();String[] tabs={"✦\nInicio","▦\nFlujos","☷\nMi día","◉\nConexiones"};
         nav.setBackground(round(0xff101a2e,24));nav.setPadding(dp(4),dp(4),dp(4),dp(4));
-        for(int k=0;k<4;k++){final int n=k;boolean selected=k==target||(k==1&&target==5)||(k==3&&target==4);Button b=button(tabs[k],()->show(n),false);b.setTextSize(11);b.setTextColor(selected?TEAL:MUTED);b.setBackground(round(selected?0xff263e48:0xff101a2e,18));b.setPadding(dp(2),dp(8),dp(2),dp(8));b.setContentDescription(tabs[k].substring(2));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(56),1);p.setMargins(dp(2),0,dp(2),0);nav.addView(b,p);}
+        for(int k=0;k<4;k++){final int n=k;boolean selected=k==target||(k==1&&target==5)||(k==3&&(target==4||target==6));Button b=button(tabs[k],()->show(n),false);b.setTextSize(11);b.setTextColor(selected?TEAL:MUTED);b.setBackground(round(selected?0xff263e48:0xff101a2e,18));b.setPadding(dp(2),dp(8),dp(2),dp(8));b.setContentDescription(tabs[k].substring(2));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(56),1);p.setMargins(dp(2),0,dp(2),0);nav.addView(b,p);}
         add(root,nav,8,0);setContentView(root);root.requestApplyInsets();
     }
     private void chat(){
@@ -102,14 +103,14 @@ public class MainActivity extends Activity {
         if(cmd!=null){confirm(cmd);return;}
         if(!config.paired()){append("status","Vincula tu cuenta desde Conexiones para conversar con IA. Las acciones del teléfono y Mi día funcionan sin conexión.");return;}
         busy=true;show(0);connection.setText("●  Consultando tu asistente…");
-        final int request=++requestGeneration;final String origin=config.origin();final String model=config.model();
+        final int request=++requestGeneration;final String origin=config.origin();final String model=config.requestedModel();
         JSONArray messages=new JSONArray();
         int start=Math.max(0,history.size()-20);
         try{for(int k=start;k<history.size();k++){Message m=history.get(k);if(m.role().equals("user")||m.role().equals("assistant"))messages.put(new JSONObject().put("role",m.role()).put("content",m.text()));}}
         catch(JSONException e){busy=false;append("status","No pude preparar el mensaje.");return;}
         worker.submit(()->{
-            try{String answer=GatewayClient.chat(origin,config.token(),model,messages);
-                runOnUiThread(()->{if(request!=requestGeneration||isDestroyed())return;busy=false;sessionVerified=true;append("assistant",answer);if(ttsReady&&config.speak()&&tts!=null)tts.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"answer-"+request);});
+            try{GatewayClient.ChatResult result=GatewayClient.chat(origin,config.token(),model,messages);String answer=result.text;
+                runOnUiThread(()->{if(request!=requestGeneration||isDestroyed())return;busy=false;sessionVerified=true;lastRoute=result.selected;append("status","Agente utilizado: "+result.selected);append("assistant",answer);if(ttsReady&&config.speak()&&tts!=null)tts.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"answer-"+request);});
             }catch(Exception e){runOnUiThread(()->{if(request!=requestGeneration||isDestroyed())return;busy=false;sessionVerified=false;append("status","No fue posible conectar. "+(e instanceof java.io.IOException?e.getMessage():"Inténtalo nuevamente."));});}
         });
     }
@@ -211,6 +212,7 @@ public class MainActivity extends Activity {
         add(content,text("Conexiones",29,INK,true),2,4);add(content,text("Todas tus capacidades y su estado real, en un solo lugar.",14,MUTED,false),0,12);
         LinearLayout ai=card();add(ai,text("✦  NEXORA INTELLIGENCE",12,ACCENT,true),0,5);add(ai,text(config.paired()?(sessionVerified?"Sesión verificada":"Sesión vinculada"):"Cuenta de IA sin vincular",20,INK,true),0,7);add(ai,text("OpenAI / Codex mediante una instancia privada administrada por Nexora. La autorización del proveedor es independiente.",13,MUTED,false),0,8);
         add(ai,button(config.paired()?"Ver mi cuenta":"Vincular cuenta de IA",config.paired()?()->show(4):this::pairDialog,true),0,0);add(content,ai,0,12);
+        LinearLayout modelCard=card();add(modelCard,text("MODELO DE INTELIGENCIA",11,ACCENT,true),0,5);add(modelCard,text(config.automatic()?"Modo automático":"Modo manual",18,INK,true),0,5);add(modelCard,text("Decide qué agente usas y cómo se elige.",13,MUTED,false),0,7);add(modelCard,button("Modelos y modo automático",this::openModels,false),0,0);add(content,modelCard,0,12);
         boolean access=notificationAccess()&&automations.inboxEnabled();boolean ready=access&&NotificationInboxService.connected();
         add(content,text("MENSAJERÍA",11,TEAL,true),2,6);
         connectionCard(content,"WA","WhatsApp / Business",ready?"Bandeja disponible":access?"Esperando Android":"Acceso pendiente","Respuesta manual y regla automática si Android publica una acción compatible.",()->show(5),ready);
@@ -222,6 +224,43 @@ public class MainActivity extends Activity {
         add(controls,button(access?"Administrar acceso":"Conectar notificaciones",access?()->{try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception e){notice("Abre Ajustes.");}}:this::requestInbox,true),0,6);
         if(automations.inboxEnabled())add(controls,button("Desactivar bandeja y detener reglas",()->{automations.setInboxEnabled(false);NotificationInboxService.clear();show(3);},false),0,6);
         add(controls,button("Mi perfil y preferencias",()->show(4),false),0,0);add(content,controls,6,12);
+    }
+    private void openModels(){show(6);if(config.paired())refreshModels();}
+    private void refreshModels(){
+        if(!config.paired()||catalogLoading)return;
+        catalogLoading=true;catalogStatus="Consultando catálogo…";show(6);
+        final String origin=config.origin();final int gen=requestGeneration;
+        worker.submit(()->{
+            try{JSONObject data=GatewayClient.models(origin,config.token());
+                JSONArray incoming=data.getJSONArray("models");String defaultId=data.getString("default");
+                if(!data.optBoolean("automatic")||incoming.length()<1||incoming.length()>12)throw new IllegalStateException("Catálogo inválido");
+                HashSet<String> ids=new HashSet<>();for(int i=0;i<incoming.length();i++){JSONObject item=incoming.getJSONObject(i);String id=item.getString("id");Endpoint.model(id);if(!id.matches("openclaw(?:/[A-Za-z0-9_.-]{1,64})?")||!ids.add(id)||item.getString("label").length()>80)throw new IllegalStateException("Catálogo inválido");}
+                if(!ids.contains(defaultId))throw new IllegalStateException("Catálogo inválido");
+                runOnUiThread(()->{if(isDestroyed()||gen!=requestGeneration||!origin.equals(config.origin())){catalogLoading=false;return;}catalogLoading=false;modelCatalog=incoming;if(!ids.contains(config.manualModel()))config.manualModel(defaultId);catalogStatus="Catálogo configurado para esta instancia. Acceso del proveedor sujeto a verificación.";if(screen==6)show(6);});
+            }catch(Exception ex){runOnUiThread(()->{if(isDestroyed()||gen!=requestGeneration||!origin.equals(config.origin())){catalogLoading=false;return;}catalogLoading=false;modelCatalog=new JSONArray();catalogStatus="No se pudo cargar el catálogo. Comprueba tu conexión.";if(screen==6)show(6);});}
+        });
+    }
+    private void modelPanel(){
+        ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
+        add(content,text("Inteligencia a tu medida",27,INK,true),2,4);add(content,text("Elige cómo Nexora utiliza los modelos de tu propia cuenta.",14,MUTED,false),0,12);
+        LinearLayout c=card();add(c,text("✦  MODO DE SELECCIÓN",11,ACCENT,true),0,5);
+        Switch automatic=new Switch(this);automatic.setText("Modo automático");automatic.setTextColor(INK);automatic.setTextSize(17);automatic.setChecked(config.automatic());automatic.setOnCheckedChangeListener((b,v)->{config.automatic(v);show(6);});add(c,automatic,4,8);
+        add(c,text(config.automatic()?"Nexora elegirá entre los agentes aprobados, priorizando rapidez en tareas simples y capacidad en solicitudes complejas.":"Tú eliges el agente que se utilizará en todas tus solicitudes hasta que lo cambies.",14,MUTED,false),0,8);
+        if(!lastRoute.isEmpty())add(c,text("Último agente: "+lastRoute,13,TEAL,true),4,0);add(content,c,0,12);
+        LinearLayout m=card();add(m,text("Seleccionar agente",19,INK,true),0,5);
+        add(m,text(config.automatic()?"Selección manual bloqueada por modo automático.":config.paired()?"Selecciona un agente del catálogo disponible.":"Vincula tu cuenta para habilitar la selección.",13,MUTED,false),0,8);
+        boolean enabled=config.paired()&&!config.automatic()&&!catalogLoading&&modelCatalog.length()>0;
+        for(int i=0;i<modelCatalog.length();i++){
+            JSONObject item=modelCatalog.optJSONObject(i);if(item==null)continue;String id=item.optString("id"),label=item.optString("label"),tier=item.optString("tier");
+            RadioButton choice=new RadioButton(this);choice.setText(label+(tier.equals("fast")?" · Rápido":tier.equals("advanced")?" · Avanzado":" · Equilibrado"));choice.setTextColor(enabled?INK:MUTED);choice.setChecked(!config.automatic()&&id.equals(config.manualModel()));choice.setEnabled(enabled);choice.setOnClickListener(v->{if(!config.automatic()){config.manualModel(id);show(6);}});add(m,choice,4,4);
+        }
+        if(modelCatalog.length()==0){Button unavailable=button("Agente predeterminado · no disponible",()->{},false);unavailable.setEnabled(false);unavailable.setAlpha(.55f);add(m,unavailable,4,4);}
+        add(m,text(!config.paired()?"Vincula tu cuenta para consultar los modelos configurados.":catalogStatus.isEmpty()?"Consulta los modelos configurados para tu cuenta.":catalogStatus,12,MUTED,false),5,5);
+        if(config.paired()){Button refresh=button(catalogLoading?"Consultando…":"Actualizar modelos",this::refreshModels,false);refresh.setEnabled(!catalogLoading);add(m,refresh,4,0);}
+        else add(m,button("Vincular cuenta de IA",this::pairDialog,true),4,0);
+        add(content,m,0,12);
+        LinearLayout note=card();add(note,text("Uso y límites",18,INK,true),0,4);add(note,text("Tu proveedor determina qué modelos y cuotas tienes. Nexora no compra créditos ni cambia a un proveedor de pago automáticamente.",13,MUTED,false),0,0);add(content,note,0,10);
+        add(content,button("Volver a conexiones",()->show(3),false),0,8);
     }
     private void connectionCard(LinearLayout parent,String icon,String title,String status,String detail,Runnable action,boolean active){
         LinearLayout c=card();LinearLayout header=row();TextView badge=text(icon,18,active?TEAL:ACCENT,true);badge.setGravity(Gravity.CENTER);badge.setBackground(round(0xff253653,13));header.addView(badge,new LinearLayout.LayoutParams(dp(46),dp(46)));LinearLayout t=column();t.setPadding(dp(10),0,0,0);add(t,text(title,16,INK,true),0,3);add(t,text("● "+status,12,active?TEAL:MUTED,true),0,0);header.addView(t,new LinearLayout.LayoutParams(0,-2,1));add(c,header,0,7);add(c,text(detail,13,MUTED,false),0,7);add(c,button("Administrar",action,false),0,0);add(parent,c,0,8);
@@ -281,12 +320,12 @@ public class MainActivity extends Activity {
         add(account,text("Nexora gestiona la conexión al motor de IA. La autorización de ChatGPT/Codex se realiza con el proveedor oficial para cada cuenta.",13,MUTED,false),0,6);
         if(!config.paired())add(account,button("Vincular mi cuenta",this::pairDialog,true),4,0);
         else{add(account,button("Comprobar mi conexión",this::checkSession,true),4,6);add(account,button("Cerrar sesión",this::disconnect,false),0,0);}
-        add(content,account,0,10);
+        add(content,account,0,10);add(content,button("Modelos y modo automático",this::openModels,false),0,10);
         LinearLayout c=card();add(c,text("Personalización",18,INK,true),0,6);EditText name=field(config.name(),"Nombre del asistente",false);name.setInputType(InputType.TYPE_CLASS_TEXT);add(c,text("¿Cómo quieres llamarme?",13,MUTED,false),0,5);add(c,name,0,8);
         Switch voice=new Switch(this);voice.setText("Leer respuestas en voz alta");voice.setTextColor(INK);voice.setChecked(config.speak());add(c,voice,0,8);add(c,button("Guardar preferencias",()->{config.saveProfile(name.getText().toString(),voice.isChecked());notice("Preferencias guardadas.");show(4);},true),4,0);add(content,c,0,10);
         LinearLayout privacy=card();add(privacy,text("Permisos y privacidad",18,INK,true),0,6);add(privacy,text("Las tareas se guardan en el teléfono. Las notificaciones no se comparten con IA. Solo una regla de respuesta explícita puede actuar en segundo plano. No escuchamos en segundo plano.",14,MUTED,false),0,8);
         add(privacy,button("Asistente digital de Android",()->{try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception e){notice("Busca Asistente digital en Ajustes.");}},false),3,0);add(content,privacy,0,10);
-        add(content,text("Nexora Assistant  •  0.3 Preview\nLa vinculación de IA requiere un servicio administrado activo. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
+        add(content,text("Nexora Assistant  •  0.5 Preview\nLa vinculación de IA requiere un servicio administrado activo. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
     }
     private void pairDialog(){
         EditText invite=field("","Código de invitación Nexora",true);
@@ -300,7 +339,7 @@ public class MainActivity extends Activity {
     private void pair(ManagedInvite invite){
         if(busy){notice("Espera a que termine la solicitud actual.");return;}busy=true;final int generation=++requestGeneration;notice("Vinculando tu cuenta…");
         worker.submit(()->{try{JSONObject response=GatewayClient.exchange(invite.origin,invite.code);String token=response.getString("token"),model=response.getString("agent");if(token.length()<32)throw new IllegalStateException();
-            runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;try{config.save(invite.origin,model,config.name(),token,config.speak());config.markManaged();sessionVerified=false;busy=false;history.clear();notice("Vinculación guardada.");show(0);}catch(Exception e){busy=false;notice("No se pudo guardar la sesión de forma segura.");}});
+            runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;try{config.save(invite.origin,model,config.name(),token,config.speak());config.markManaged();sessionVerified=false;busy=false;history.clear();notice("Vinculación guardada.");modelCatalog=new JSONArray();lastRoute="";openModels();}catch(Exception e){busy=false;notice("No se pudo guardar la sesión de forma segura.");}});
         }catch(Exception e){runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;busy=false;notice(e instanceof java.io.IOException?e.getMessage():"No se pudo vincular la cuenta.");});}});
     }
     private void checkSession(){if(busy||!config.paired())return;busy=true;final int generation=++requestGeneration;worker.submit(()->{try{JSONObject data=GatewayClient.health(config.origin(),config.token());if(!data.optBoolean("ready"))throw new java.io.IOException();
@@ -313,7 +352,7 @@ public class MainActivity extends Activity {
         busy=true;final int generation=++requestGeneration;worker.submit(()->{try{GatewayClient.revoke(config.origin(),config.token());runOnUiThread(()->{if(!isDestroyed()&&generation==requestGeneration)clearSession();});}
         catch(Exception e){runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;busy=false;new AlertDialog.Builder(this).setTitle("No se pudo revocar en el servidor").setMessage("Puedes borrar la sesión local, pero el acceso del servidor puede seguir vigente hasta que expire.").setNegativeButton("Cancelar",null).setPositiveButton("Borrar localmente",(x,y)->clearSession()).show();});}});
     }).show();}
-    private void clearSession(){requestGeneration++;busy=false;sessionVerified=false;config.disconnect();history.clear();if(tts!=null)tts.stop();show(4);}
+    private void clearSession(){requestGeneration++;busy=false;sessionVerified=false;config.disconnect();modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;history.clear();if(tts!=null)tts.stop();show(4);}
     private void notice(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     @Override protected void onDestroy(){requestGeneration++;worker.shutdownNow();if(tts!=null)tts.shutdown();super.onDestroy();}
 }

@@ -11,6 +11,7 @@ import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from session_store import SessionStore
+from model_catalog import Catalog
 
 MAX_REQUEST = 256 * 1024
 MAX_RESPONSE = 512 * 1024
@@ -22,7 +23,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 class Config:
-    def __init__(self, gateway, gateway_token, mobile_token, model="openclaw/default", sessions=None):
+    def __init__(self, gateway, gateway_token, mobile_token, model="openclaw/default", sessions=None, catalog=None):
         u = urllib.parse.urlsplit(gateway)
         if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or u.query or u.fragment or u.path not in ("", "/"):
             raise ValueError("Invalid OpenClaw gateway origin")
@@ -37,6 +38,7 @@ class Config:
         self.mobile_token = mobile_token
         self.model = model
         self.sessions = sessions
+        self.catalog = Catalog(model,catalog)
 
 def normalize(payload, model):
     if not isinstance(payload, dict) or payload.get("stream", False) is not False:
@@ -102,10 +104,12 @@ def create_server(config, address=("127.0.0.1", 8788)):
             return bool((config.mobile_token and hmac.compare_digest(token, config.mobile_token))
                         or (config.sessions and config.sessions.authorized(token)))
         def do_GET(self):
-            if self.path != "/health":
+            if self.path not in ("/health","/v1/models"):
                 self.send_json(404, {"error":"not found"})
             elif not self.authorized():
                 self.send_json(401, {"error":"unauthorized"})
+            elif self.path=="/v1/models":
+                self.send_json(200,config.catalog.public())
             else:
                 self.send_json(200, {"service":"nexora-bridge", "agent":config.model, "ready":True})
         def read_payload(self, maximum):
@@ -150,7 +154,13 @@ def create_server(config, address=("127.0.0.1", 8788)):
                     length = int(self.headers.get("Content-Length", "0"))
                     if not 1 <= length <= MAX_REQUEST:
                         return self.send_json(413, {"error":"request size"})
-                    payload = normalize(json.loads(self.rfile.read(length)), config.model)
+                    raw=json.loads(self.rfile.read(length))
+                    if not isinstance(raw,dict) or not isinstance(raw.get("model"),str):
+                        raise ValueError("invalid model")
+                    # Validate contents before evaluating routing; never trust client-specified endpoints/tools.
+                    payload=normalize(raw,raw["model"])
+                    selected=config.catalog.route(raw["model"],payload["messages"])
+                    payload["model"]=selected["id"]
                 except (ValueError, UnicodeError):
                     return self.send_json(400, {"error":"invalid or unauthorized chat request"})
                 req = urllib.request.Request(config.gateway + "/v1/chat/completions",
@@ -166,7 +176,7 @@ def create_server(config, address=("127.0.0.1", 8788)):
                         content = upstream["choices"][0]["message"]["content"]
                         if not isinstance(content, str) or not content.strip():
                             raise ValueError("empty response")
-                        return self.send_json(200, {"choices":[{"message":{"role":"assistant","content":content}}]})
+                        return self.send_json(200, {"choices":[{"message":{"role":"assistant","content":content}}],"selected":selected})
                 except urllib.error.HTTPError as ex:
                     return self.send_json(429 if ex.code==429 else 502, {"error":"OpenClaw rejected the request"})
                 except (OSError, ValueError, KeyError, TypeError, IndexError):
@@ -181,7 +191,8 @@ if __name__ == "__main__":
         sessions=SessionStore(os.environ["NEXORA_SESSION_DB"],os.environ.get("NEXORA_INVITE_CODE"),
                               int(os.environ.get("NEXORA_INVITE_TTL","600")))
     cfg = Config(os.environ.get("OPENCLAW_ORIGIN", "http://127.0.0.1:18789"), os.environ["OPENCLAW_GATEWAY_TOKEN"],
-                 os.environ.get("NEXORA_MOBILE_TOKEN",""), os.environ.get("NEXORA_AGENT", "openclaw/default"), sessions)
+                 os.environ.get("NEXORA_MOBILE_TOKEN",""), os.environ.get("NEXORA_AGENT", "openclaw/default"), sessions,
+                 json.loads(os.environ["NEXORA_MODEL_CATALOG"]) if os.environ.get("NEXORA_MODEL_CATALOG") else None)
     port = int(os.environ.get("NEXORA_PORT", "8788"))
     print(f"Nexora Bridge listening on loopback:{port}; agent {cfg.model}. Put it behind trusted HTTPS.")
     create_server(cfg, ("127.0.0.1", port)).serve_forever()
