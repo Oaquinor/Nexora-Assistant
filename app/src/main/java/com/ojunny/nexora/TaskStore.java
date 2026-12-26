@@ -1,0 +1,29 @@
+package com.ojunny.nexora;
+import android.content.Context;
+import android.content.SharedPreferences;
+import org.json.*;
+import java.util.ArrayList;
+import java.util.UUID;
+
+final class TaskStore {
+    static final class Task {
+        final String id,title; final boolean done;
+        Task(String id,String title,boolean done){this.id=id;this.title=title;this.done=done;}
+    }
+    private final SharedPreferences prefs;
+    TaskStore(Context ctx){prefs=ctx.getSharedPreferences("personal_tasks",Context.MODE_PRIVATE);}
+    ArrayList<Task> read(){
+        ArrayList<Task> result=new ArrayList<>();
+        try{JSONArray a=new JSONArray(prefs.getString("tasks","[]"));for(int i=0;i<a.length();i++){
+            JSONObject o=a.getJSONObject(i);result.add(new Task(o.getString("id"),o.getString("title"),o.getBoolean("done")));
+        }}catch(JSONException ignored){}
+        return result;
+    }
+    private void write(ArrayList<Task> tasks){
+        JSONArray a=new JSONArray();try{for(Task t:tasks)a.put(new JSONObject().put("id",t.id).put("title",t.title).put("done",t.done));}catch(JSONException e){throw new IllegalStateException(e);}
+        prefs.edit().putString("tasks",a.toString()).apply();
+    }
+    void add(String title){String s=title.trim();if(s.isEmpty()||s.length()>200)throw new IllegalArgumentException("Escribe una tarea de hasta 200 caracteres.");ArrayList<Task>a=read();if(a.size()>=200)throw new IllegalArgumentException("Elimina algunas tareas primero.");a.add(0,new Task(UUID.randomUUID().toString(),s,false));write(a);}
+    void toggle(String id){ArrayList<Task>a=read();for(int i=0;i<a.size();i++){Task t=a.get(i);if(t.id.equals(id)){a.set(i,new Task(t.id,t.title,!t.done));break;}}write(a);}
+    void remove(String id){ArrayList<Task>a=read();a.removeIf(t->t.id.equals(id));write(a);}
+}

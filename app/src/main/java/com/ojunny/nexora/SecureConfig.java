@@ -25,6 +25,10 @@ final class SecureConfig {
         return kg.generateKey();
     }
     String origin(){return prefs.getString("origin","");}
+    boolean paired(){return !origin().isEmpty()&&prefs.contains("token");}
+    boolean managed(){return prefs.getBoolean("managed",false);}
+    void saveProfile(String name,boolean speak){prefs.edit().putString("name",name.trim().isEmpty()?"Nexora":name.trim().substring(0,Math.min(name.trim().length(),32))).putBoolean("speak",speak).apply();}
+    void markManaged(){prefs.edit().putBoolean("managed",true).apply();}
     String model(){return prefs.getString("model","openclaw/default");}
     String name(){return prefs.getString("name","Nexora");}
     boolean speak(){return prefs.getBoolean("speak",true);}

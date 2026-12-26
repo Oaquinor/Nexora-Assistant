@@ -37,3 +37,6 @@ APK en `app/build/outputs/apk/debug/app-debug.apk`.
 - OpenClaw HTTP API: https://docs.openclaw.ai/gateway/openai-http-api
 - OpenClaw OAuth: https://docs.openclaw.ai/concepts/oauth
 - Android voice service: https://developer.android.com/reference/android/service/voice/VoiceInteractionService
+
+## 0.2 preview: experiencia administrada
+Nexora ofrece Inicio / Acciones / Mi día / Perfil. El usuario no configura OpenClaw. En esta prueba, el operador autoriza el proveedor en una instancia dedicada y entrega una invitación temporal. Consulte [Operación administrada](docs/MANAGED-PREVIEW.md). La APK debug 0.2 usa el paquete `com.ojunny.nexora.preview` para instalar al lado de 0.1 sin conflicto de firma. No representa la versión final ni un servicio SaaS ya desplegado.

@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from session_store import SessionStore
 
 MAX_REQUEST = 256 * 1024
 MAX_RESPONSE = 512 * 1024
@@ -21,13 +22,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 class Config:
-    def __init__(self, gateway, gateway_token, mobile_token, model="openclaw/default"):
+    def __init__(self, gateway, gateway_token, mobile_token, model="openclaw/default", sessions=None):
         u = urllib.parse.urlsplit(gateway)
         if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or u.query or u.fragment or u.path not in ("", "/"):
             raise ValueError("Invalid OpenClaw gateway origin")
         if u.scheme == "http" and u.hostname not in ("localhost", "127.0.0.1", "::1"):
             raise ValueError("Plain HTTP only for loopback OpenClaw gateway")
-        if not gateway_token or len(mobile_token) < 32 or hmac.compare_digest(gateway_token, mobile_token):
+        if not gateway_token or (not sessions and len(mobile_token) < 32) or (mobile_token and (len(mobile_token)<32 or hmac.compare_digest(gateway_token, mobile_token))):
             raise ValueError("Set separate gateway and strong mobile tokens")
         if not MODEL_PATTERN.fullmatch(model):
             raise ValueError("Use an approved OpenClaw agent id")
@@ -35,6 +36,7 @@ class Config:
         self.gateway_token = gateway_token
         self.mobile_token = mobile_token
         self.model = model
+        self.sessions = sessions
 
 def normalize(payload, model):
     if not isinstance(payload, dict) or payload.get("stream", False) is not False:
@@ -75,6 +77,7 @@ class RateLimit:
 def create_server(config, address=("127.0.0.1", 8788)):
     opener = urllib.request.build_opener(NoRedirect())
     limiter = RateLimit()
+    pairing_limiter = RateLimit(8,60)
     active = threading.BoundedSemaphore(3)
     class Handler(BaseHTTPRequestHandler):
         server_version = "NexoraBridge/0.1"
@@ -91,7 +94,13 @@ def create_server(config, address=("127.0.0.1", 8788)):
             self.wfile.write(body)
         def authorized(self):
             supplied = self.headers.get("Authorization", "")
-            return hmac.compare_digest(supplied, "Bearer " + config.mobile_token)
+            if not supplied.startswith("Bearer "):
+                return False
+            token = supplied[7:]
+            if not token.isascii():
+                return False
+            return bool((config.mobile_token and hmac.compare_digest(token, config.mobile_token))
+                        or (config.sessions and config.sessions.authorized(token)))
         def do_GET(self):
             if self.path != "/health":
                 self.send_json(404, {"error":"not found"})
@@ -99,7 +108,35 @@ def create_server(config, address=("127.0.0.1", 8788)):
                 self.send_json(401, {"error":"unauthorized"})
             else:
                 self.send_json(200, {"service":"nexora-bridge", "agent":config.model, "ready":True})
+        def read_payload(self, maximum):
+            length=int(self.headers.get("Content-Length","0"))
+            if not 1 <= length <= maximum:
+                raise ValueError("request size")
+            return json.loads(self.rfile.read(length))
         def do_POST(self):
+            if self.path == "/v1/session/redeem":
+                if not config.sessions:
+                    return self.send_json(404,{"error":"not found"})
+                if not pairing_limiter.take():
+                    return self.send_json(429,{"error":"rate limited"})
+                try:
+                    payload=self.read_payload(1024)
+                    if not isinstance(payload,dict) or set(payload)!={"code"}:
+                        raise ValueError()
+                    token=config.sessions.redeem(payload["code"])
+                except (ValueError,UnicodeError):
+                    return self.send_json(400,{"error":"invalid invitation"})
+                if not token:
+                    return self.send_json(401,{"error":"invalid or expired invitation"})
+                return self.send_json(200,{"token":token,"agent":config.model})
+            if self.path == "/v1/session/revoke":
+                if not config.sessions or not self.authorized():
+                    return self.send_json(401,{"error":"unauthorized"})
+                token=self.headers.get("Authorization","")[7:]
+                if not config.sessions.authorized(token):
+                    return self.send_json(403,{"error":"not a managed session"})
+                config.sessions.revoke(token)
+                return self.send_json(200,{"revoked":True})
             if self.path != "/v1/chat/completions":
                 return self.send_json(404, {"error":"not found"})
             if not self.authorized():
@@ -139,8 +176,12 @@ def create_server(config, address=("127.0.0.1", 8788)):
     return ThreadingHTTPServer(address, Handler)
 
 if __name__ == "__main__":
+    sessions = None
+    if os.environ.get("NEXORA_SESSION_DB"):
+        sessions=SessionStore(os.environ["NEXORA_SESSION_DB"],os.environ.get("NEXORA_INVITE_CODE"),
+                              int(os.environ.get("NEXORA_INVITE_TTL","600")))
     cfg = Config(os.environ.get("OPENCLAW_ORIGIN", "http://127.0.0.1:18789"), os.environ["OPENCLAW_GATEWAY_TOKEN"],
-                 os.environ["NEXORA_MOBILE_TOKEN"], os.environ.get("NEXORA_AGENT", "openclaw/default"))
+                 os.environ.get("NEXORA_MOBILE_TOKEN",""), os.environ.get("NEXORA_AGENT", "openclaw/default"), sessions)
     port = int(os.environ.get("NEXORA_PORT", "8788"))
     print(f"Nexora Bridge listening on loopback:{port}; agent {cfg.model}. Put it behind trusted HTTPS.")
     create_server(cfg, ("127.0.0.1", port)).serve_forever()

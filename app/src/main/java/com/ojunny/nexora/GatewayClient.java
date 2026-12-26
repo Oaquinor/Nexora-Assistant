@@ -6,6 +6,38 @@ import org.json.*;
 
 final class GatewayClient {
     private static final int MAX_RESPONSE=512*1024;
+    static JSONObject exchange(String origin,String code)throws Exception{
+        return request(origin,"/v1/session/redeem",null,new JSONObject().put("code",code));
+    }
+    static JSONObject health(String origin,String token)throws Exception{
+        return request(origin,"/health",token,null);
+    }
+    static void revoke(String origin,String token)throws Exception{
+        request(origin,"/v1/session/revoke",token,new JSONObject());
+    }
+    private static JSONObject request(String origin,String path,String token,JSONObject payload)throws Exception{
+        HttpURLConnection c=(HttpURLConnection)Endpoint.parse(origin).resolve(path).toURL().openConnection();
+        try{
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(12000); c.setReadTimeout(12000);
+            c.setRequestProperty("Accept","application/json");
+            if(token!=null)c.setRequestProperty("Authorization","Bearer "+token);
+            if(payload!=null){
+                c.setRequestMethod("POST");c.setDoOutput(true);
+                c.setRequestProperty("Content-Type","application/json; charset=utf-8");
+                try(OutputStream out=c.getOutputStream()){out.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
+            }
+            int status=c.getResponseCode();
+            if(status==401||status==403||status==410)throw new IOException("Acceso vencido o invitación no válida.");
+            if(status==429)throw new IOException("Demasiados intentos. Espera un momento.");
+            if(status<200||status>=300)throw new IOException("No se pudo completar la conexión ("+status+").");
+            try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] b=new byte[4096];int n;
+                while((n=in.read(b))!=-1){if(out.size()+n>MAX_RESPONSE)throw new IOException("Respuesta demasiado grande.");out.write(b,0,n);}
+                return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
+            }
+        }finally{c.disconnect();}
+    }
     static String chat(String origin,String token,String model,JSONArray messages)throws Exception{
         URI base=Endpoint.parse(origin);
         HttpURLConnection c=(HttpURLConnection)base.resolve("/v1/chat/completions").toURL().openConnection();
@@ -19,9 +51,9 @@ final class GatewayClient {
             JSONObject payload=new JSONObject().put("model",Endpoint.model(model)).put("messages",messages).put("stream",false);
             try(OutputStream out=c.getOutputStream()){out.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
             int status=c.getResponseCode();
-            if(status==401||status==403)throw new IOException("Acceso rechazado. Revisa el token de tu conexión.");
+            if(status==401||status==403)throw new IOException("Tu sesión ha expirado. Vuelve a vincular tu cuenta.");
             if(status==429)throw new IOException("El servicio alcanzó su límite de uso. Inténtalo más tarde.");
-            if(status<200||status>=300)throw new IOException("El servidor respondió HTTP "+status+". Comprueba OpenClaw.");
+            if(status<200||status>=300)throw new IOException("El servidor respondió HTTP "+status+". Inténtalo de nuevo más tarde.");
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] b=new byte[4096];int n;
                 while((n=in.read(b))!=-1){if(out.size()+n>MAX_RESPONSE)throw new IOException("Respuesta demasiado grande.");out.write(b,0,n);}
