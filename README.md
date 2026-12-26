@@ -1,39 +1,5 @@
-# Nexora Assistant
+# Nexora Assistant — descarga de prueba
 
-**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Primera versión alfa para pruebas privadas.
+APK Android 0.1.0-alpha (Android 8.0+), firmada para QA. Código fuente: commit 78f4f7c08fd48753d19051d86fcfa89d4b9dc32e de main. No es una publicación Play Store ni una versión final. Conexión OpenClaw y autenticación real requieren configuración del servidor.
 
-## Lo que incluye
-- Asistente conversacional con texto, dictado por el reconocedor de voz de Android (según disponibilidad del dispositivo) y lectura TTS.
-- Nombre del asistente configurable, interfaz en español, acciones rápidas, historial temporal y desconexión.
-- Conexión HTTPS a Nexora Bridge, que llama al endpoint oficial OpenClaw `/v1/chat/completions`.
-- Acciones locales con confirmación: ajustes, Wi-Fi, Bluetooth, cámara, calculadora, contactos, correo, WhatsApp, calendario, marcador, temporizador y alarma, búsqueda, mapas, compartir y borradores de correo/SMS/WhatsApp/evento.
-- Token separado del Gateway, cifrado con Android Keystore. No se solicita acceso universal a pantalla, contactos, SMS ni micrófono de fondo.
-
-**Importante:** la cuenta ChatGPT/Codex se autentica de forma oficial desde OpenClaw en el equipo/servidor, mediante las opciones de OpenClaw que admita tu cuenta. Una suscripción de ChatGPT no equivale a crédito API ilimitado ni garantiza todos los modelos. Nexora nunca pide contraseña, cookie, ni token OAuth de ChatGPT. Actualmente la app utiliza el agente y modelo configurado en el servidor; no lee conversaciones existentes de ChatGPT.
-
-## Instalar y conectar
-1. Instala la APK alfa de GitHub Actions en un dispositivo Android 8 o superior. Es una compilación de pruebas, no una publicación en Google Play.
-2. En tu equipo/servidor con OpenClaw, configura el proveedor por los mecanismos documentados: https://docs.openclaw.ai/providers/openai/setup y https://docs.openclaw.ai/providers/openai/authentication. Para iniciar sesión con Codex: `openclaw models auth login --provider openai --method oauth` (o la opción Sign in with ChatGPT cuando esté disponible para tu cuenta). Verifica el agente con `openclaw models status`.
-3. Habilita el endpoint HTTP de Chat Completions en el Gateway **solo en una instancia que controles** mediante `gateway.http.endpoints.chatCompletions.enabled: true`. Mantén el Gateway en loopback; utiliza un agente dedicado con acceso limitado y aprobación para acciones con efectos externos. La credencial del Gateway es de operador y no debe entregarse a teléfonos.
-4. Ejecuta Nexora Bridge con Python 3.11+ en el mismo equipo. Revisa [la guía de conexión](docs/SETUP.md). El bridge limita modelo y campos, exige token separado, rechaza redirecciones y limita concurrencia y frecuencia. No es un servidor multiusuario ni sustituye permisos de herramientas OpenClaw.
-5. Usa HTTPS de confianza (por ejemplo un proxy en una red privada VPN), configura el origen de Nexora Bridge, su token y el agente en la pestaña **Conexión**. No uses un token de Gateway como token móvil.
-6. Enviar «Hola» verifica la conversación real. Las acciones locales funcionan sin conexión; escribe «abre bluetooth», «navega a Santo Domingo» o «pon un temporizador de 5 minutos» y confirma.
-
-## Compilar
-JDK 17+, Android SDK 35, Gradle 8.9, AGP 8.7.3:
-```bash
-gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-python -m unittest discover -s bridge -p 'test_*.py' -v
-```
-APK en `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Límites y próximos bloques
-- La voz requiere pulsar el micrófono. Invocación permanente por palabra personalizada, rol de asistente del sistema con servicio de interacción, notificaciones y control granular de apps requieren pruebas adicionales con dispositivos reales y consentimiento.
-- No se leen correos o WhatsApp sin conectores autorizados en OpenClaw; la app abre el cliente y prepara borradores, no intercepta mensajes ni los envía en secreto.
-- No se habilitan herramientas de alto privilegio, automatizaciones irreversibles, pagos, claves personales ni acceso a información privada por defecto.
-- Faltan pruebas en teléfono real, emparejamiento de dispositivo, configuración de proveedores múltiples, permisos para cada integración, almacenamiento de historial cifrado optativo y distribución firmada de producción.
-
-## Fuentes
-- OpenClaw HTTP API: https://docs.openclaw.ai/gateway/openai-http-api
-- OpenClaw OAuth: https://docs.openclaw.ai/concepts/oauth
-- Android voice service: https://developer.android.com/reference/android/service/voice/VoiceInteractionService
+SHA-256: `8a9fcca24aef43d9c796abff11fee283a67c8a0f9547142623cdb063734cc70a`
