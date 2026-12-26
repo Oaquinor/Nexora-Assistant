@@ -1,0 +1,37 @@
+package com.ojunny.nexora;
+import org.junit.Test;
+import static org.junit.Assert.*;
+public class ReplyPolicyTest {
+    static final long START=100000L,NOW=START+60000L,END=START+3600000L;
+    boolean check(String pkg,String id,String person,long msg,long last,boolean group,boolean incoming,boolean reply){
+        return ReplyPolicy.shouldReply("com.whatsapp","chat1","sender1",START,END,last,NOW,pkg,id,person,msg,group,incoming,reply);
+    }
+    @Test public void correctConversationOnly(){
+        assertTrue(check("com.whatsapp","chat1","sender1",NOW,0,false,true,true));
+        assertFalse(check("com.whatsapp","chat2","sender1",NOW,0,false,true,true));
+        assertFalse(check("com.whatsapp.w4b","chat1","sender1",NOW,0,false,true,true));
+        assertFalse(check("com.whatsapp","chat1","sender2",NOW,0,false,true,true));
+        assertFalse(check("com.whatsapp","chat1",null,NOW,0,false,true,true));
+    }
+    @Test public void unsafeAndStaleRejected(){
+        assertFalse(check("com.whatsapp","chat1","sender1",NOW,0,true,true,true));
+        assertFalse(check("com.whatsapp","chat1","sender1",NOW,0,false,false,true));
+        assertFalse(check("com.whatsapp","chat1","sender1",NOW,0,false,true,false));
+        assertFalse(check("com.whatsapp","chat1","sender1",START,0,false,true,true));
+        assertFalse(check("com.whatsapp","chat1","sender1",NOW+6000,0,false,true,true));
+        assertFalse(check("com.whatsapp","chat1","sender1",NOW,NOW-1000,false,true,true));
+        assertFalse(ReplyPolicy.shouldReply("com.whatsapp","chat1","sender1",START,NOW,0,NOW,"com.whatsapp","chat1","sender1",NOW,false,true,true));
+    }
+    @Test public void sourceAllowlist(){
+        assertTrue(ReplyPolicy.readableApp("com.google.android.gm"));
+        assertFalse(ReplyPolicy.supportedApp("com.google.android.gm"));
+        assertFalse(ReplyPolicy.readableApp("com.android.settings"));
+        assertFalse(ReplyPolicy.eligible("com.whatsapp","", "sender1",false,true,true));
+    }
+    @Test public void deviceActions(){
+        assertEquals("volume_up",LocalCommand.parse("Sube el volumen").type());
+        assertEquals("torch_on",LocalCommand.parse("Enciende la linterna").type());
+        assertEquals("inbox",LocalCommand.parse("Abre notificaciones").type());
+        assertNull(LocalCommand.parse("borra todos mis datos"));
+    }
+}

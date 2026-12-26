@@ -1,0 +1,119 @@
+package com.ojunny.nexora;
+
+import android.app.Notification;
+import android.app.PendingIntent;
+import android.app.Person;
+import android.app.RemoteInput;
+import android.content.Intent;
+import android.os.Build;
+import android.os.Bundle;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Objects;
+
+/** Android notification access is explicitly enabled by the owner. Never uploads a notification. */
+public final class NotificationInboxService extends NotificationListenerService {
+    static final class Entry {
+        final String key,pkg,title,text,shortcut,sender;
+        final long time;
+        final boolean group,incoming,canReply,canAutomate;
+        final Notification.Action action;
+        Entry(String key,String pkg,String title,String text,String shortcut,String sender,long time,boolean group,boolean incoming,Notification.Action action){
+            this.key=key;this.pkg=pkg;this.title=title;this.text=text;this.shortcut=shortcut;this.sender=sender;this.time=time;this.group=group;this.incoming=incoming;this.action=action;
+            this.canReply=action!=null&&ReplyPolicy.supportedApp(pkg);
+            this.canAutomate=ReplyPolicy.eligible(pkg,shortcut,sender,group,incoming,canReply);
+        }
+    }
+    private static final Object LOCK=new Object();
+    private static final LinkedHashMap<String,Entry> INBOX=new LinkedHashMap<>();
+    private static NotificationInboxService instance;
+    static boolean connected(){synchronized(LOCK){return instance!=null;}}
+    static List<Entry> snapshot(){synchronized(LOCK){ArrayList<Entry> entries=new ArrayList<>(INBOX.values());java.util.Collections.reverse(entries);return entries;}}
+    static void clear(){synchronized(LOCK){INBOX.clear();}}
+    static String appLabel(String pkg){return switch(pkg){case "com.whatsapp"->"WhatsApp";case "com.whatsapp.w4b"->"WhatsApp Business";case "com.google.android.gm"->"Gmail";case "com.google.android.apps.messaging"->"Mensajes";case "org.telegram.messenger"->"Telegram";case "org.thoughtcrime.securesms"->"Signal";default->"Otra aplicación";};}
+    @Override public void onListenerConnected(){
+        super.onListenerConnected();synchronized(LOCK){instance=this;INBOX.clear();}
+        refresh();
+    }
+    @Override public void onListenerDisconnected(){
+        synchronized(LOCK){instance=null;INBOX.clear();}
+        new AutomationStore(this).stop();
+        super.onListenerDisconnected();
+    }
+    @Override public void onDestroy(){synchronized(LOCK){if(instance==this){instance=null;INBOX.clear();}}new AutomationStore(this).stop();super.onDestroy();}
+    static void refreshActive(){NotificationInboxService s; synchronized(LOCK){s=instance;}if(s!=null)s.refresh();}
+    private void refresh(){
+        if(!new AutomationStore(this).inboxEnabled()){clear();return;}
+        try{StatusBarNotification[] all=getActiveNotifications();synchronized(LOCK){INBOX.clear();if(all!=null)for(StatusBarNotification n:all)save(n);}}catch(RuntimeException ignored){}
+    }
+    @Override public void onNotificationPosted(StatusBarNotification sbn){try{
+        AutomationStore store=new AutomationStore(this);if(!store.inboxEnabled())return;
+        Entry entry=save(sbn);if(entry==null||!entry.canAutomate)return;
+        String message=store.template();
+        if(message.isEmpty())return;
+        if(store.reserve(entry.pkg,entry.shortcut,entry.sender,entry.time,entry.group,entry.incoming,entry.canReply))store.record(dispatch(entry,message));
+    }catch(RuntimeException ignored){/* fail closed; no automatic retry */}}
+    @Override public void onNotificationRemoved(StatusBarNotification sbn){synchronized(LOCK){INBOX.remove(sbn.getKey());}}
+    private Entry save(StatusBarNotification sbn){
+        if(!ReplyPolicy.readableApp(sbn.getPackageName())||sbn.getNotification()==null)return null;
+        Notification n=sbn.getNotification();
+        if((n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||(n.flags&Notification.FLAG_ONGOING_EVENT)!=0||Notification.CATEGORY_CALL.equals(n.category))return null;
+        Bundle x=n.extras;if(x==null)return null;
+        String title=bounded(x.getCharSequence(Notification.EXTRA_TITLE),180);String text=bounded(x.getCharSequence(Notification.EXTRA_TEXT),1200);
+        if(title.isEmpty()||text.isEmpty())return null;
+        String shortcut=null,sender=null;boolean group=true,incoming=false;long time=sbn.getPostTime();
+        if(Build.VERSION.SDK_INT>=30){
+            android.os.Parcelable[] raw=x.getParcelableArray(Notification.EXTRA_MESSAGES);
+            List<Notification.MessagingStyle.Message> msgs=raw==null?java.util.Collections.emptyList():Notification.MessagingStyle.Message.getMessagesFromBundleArray(raw);
+            if(!msgs.isEmpty()){
+                group=!x.containsKey(Notification.EXTRA_IS_GROUP_CONVERSATION)||x.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION,true);
+                Notification.MessagingStyle.Message last=msgs.get(msgs.size()-1);Person from=last.getSenderPerson(),self=x.getParcelable(Notification.EXTRA_MESSAGING_PERSON);
+                String fromId=personId(from),selfId=personId(self);
+                // Identity and direct/group classification must be explicit. No title-only auto reply.
+                incoming=from!=null&&self!=null&&fromId!=null&&selfId!=null&&!Objects.equals(fromId,selfId);
+                sender=fromId;shortcut=n.getShortcutId();time=last.getTimestamp();
+                if(last.getText()!=null)text=bounded(last.getText(),1200);
+                if(last.getDataMimeType()!=null)incoming=false;
+            }
+        }
+        Notification.Action action=replyAction(n,sbn.getPackageName());
+        Entry entry=new Entry(sbn.getKey(),sbn.getPackageName(),title,text,shortcut,sender,time,group,incoming,action);
+        synchronized(LOCK){INBOX.remove(entry.key);INBOX.put(entry.key,entry);while(INBOX.size()>30){String first=INBOX.keySet().iterator().next();INBOX.remove(first);}}
+        return entry;
+    }
+    private static String bounded(CharSequence value,int limit){if(value==null)return "";String s=value.toString().trim();return s.substring(0,Math.min(limit,s.length()));}
+    @android.annotation.TargetApi(28)
+    private static String personId(Person p){if(p==null)return null;String k=p.getKey();if(k!=null&&!k.isEmpty())return "k:"+k;String u=p.getUri();return u!=null&&!u.isEmpty()?"u:"+u:null;}
+    private static Notification.Action replyAction(Notification n,String pkg){
+        if(!ReplyPolicy.supportedApp(pkg)||n.actions==null)return null;
+        for(Notification.Action a:n.actions){
+            if(a==null||a.actionIntent==null||!pkg.equals(a.actionIntent.getCreatorPackage())||a.getRemoteInputs()==null)continue;
+            if(Build.VERSION.SDK_INT>=28&&a.getSemanticAction()!=Notification.Action.SEMANTIC_ACTION_REPLY)continue;
+            if(Build.VERSION.SDK_INT<28){String label=bounded(a.title,100).toLowerCase(java.util.Locale.ROOT);if(!label.equals("reply")&&!label.equals("responder"))continue;}
+            if(Build.VERSION.SDK_INT>=31&&a.isAuthenticationRequired())continue;
+            for(RemoteInput input:a.getRemoteInputs())if(input.getAllowFreeFormInput())return a;
+        }
+        return null;
+    }
+    static boolean manualReply(String key,String message){
+        NotificationInboxService s;Entry e;synchronized(LOCK){s=instance;e=INBOX.get(key);}
+        return s!=null&&e!=null&&new AutomationStore(s).inboxEnabled()&&s.dispatch(e,message);
+    }
+    private boolean dispatch(Entry entry,String message){
+        if(!entry.canReply||message==null||message.trim().isEmpty()||message.length()>500)return false;
+        // Re-resolve active notification, never use a removed or changed PendingIntent.
+        try{
+            StatusBarNotification[] active=getActiveNotifications(new String[]{entry.key});
+            if(active==null||active.length!=1||!entry.pkg.equals(active[0].getPackageName()))return false;
+            Entry current=save(active[0]);if(current==null||!current.title.equals(entry.title)||current.time!=entry.time||!current.text.equals(entry.text)||!Objects.equals(current.shortcut,entry.shortcut)||!Objects.equals(current.sender,entry.sender))return false;
+            Notification.Action a=current.action;if(a==null)return false;
+            RemoteInput[] inputs=a.getRemoteInputs();Bundle result=new Bundle();
+            for(RemoteInput input:inputs)if(input.getAllowFreeFormInput())result.putCharSequence(input.getResultKey(),message.trim());
+            Intent fill=new Intent();RemoteInput.addResultsToIntent(inputs,fill,result);
+            a.actionIntent.send(this,0,fill);return true;
+        }catch(PendingIntent.CanceledException|RuntimeException ex){return false;}
+    }
+}

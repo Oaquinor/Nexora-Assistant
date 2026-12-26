@@ -40,3 +40,10 @@ APK en `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## 0.2 preview: experiencia administrada
 Nexora ofrece Inicio / Acciones / Mi día / Perfil. El usuario no configura OpenClaw. En esta prueba, el operador autoriza el proveedor en una instancia dedicada y entrega una invitación temporal. Consulte [Operación administrada](docs/MANAGED-PREVIEW.md). La APK debug 0.2 usa el paquete `com.ojunny.nexora.preview` para instalar al lado de 0.1 sin conflicto de firma. No representa la versión final ni un servicio SaaS ya desplegado.
+
+## 0.3 Preview: conexiones y automatizaciones
+- Un centro de conexiones distingue cuenta de IA, acceso real a notificaciones y capacidades propias de Android.
+- Bandeja local de avisos de WhatsApp, WhatsApp Business, Gmail, Mensajes, Telegram y Signal, con consentimiento del usuario. No se guarda ni se transmite el contenido a servidor alguno.
+- Respuesta manual con revisión; regla temporal opt-in para **una conversación individual WhatsApp inequívocamente identificada por Android** (API 30+, MessagingStyle, shortcut, remitente estable y respuesta directa). Requiere nueva notificación, nunca grupos, adjuntos, mensajes previos o dudosos. Una respuesta cada 15 minutos y máximo 3/hora. Límite 15 min, 1 o 4 horas; detener o revocar en cualquier momento.
+- Control de volumen multimedia y linterna con permiso y confirmación, ajustes de batería y No molestar, invocación por asistente digital estándar si el SO la admite. No hay servicio de accesibilidad ni control arbitrario de otras apps.
+- La recepción real de WhatsApp y disponibilidad de metadatos varían por versión/Android, y todavía deben verificarse en un Android físico; si la app no ofrece atributos inequívocos, Nexora no automatiza. La confirmación de Android no acredita entrega por WhatsApp. El motor de IA sigue pendiente de servidor administrado y autorización oficial.
