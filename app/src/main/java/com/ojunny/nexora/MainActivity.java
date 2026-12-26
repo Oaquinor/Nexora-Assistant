@@ -20,6 +20,7 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     private static final int BG=0xff0a1020,PANEL=0xff18243c,MUTED=0xffa8b7d0,INK=0xfff4f7ff,ACCENT=0xffb5a8ff,TEAL=0xff67e7ce,SEND=91;
+    private ReminderManager reminders; private String pendingReminderId; private long pendingReminderAt;
     private SecureConfig config; private TaskStore tasks; private AutomationStore automations; private boolean pendingTorch; private boolean sessionVerified=false; private LinearLayout root,body,chatRows; private ScrollView chatScroll;
     private EditText input; private TextView connection; private Button send;
     private final ArrayList<Message> history=new ArrayList<>();
@@ -27,13 +28,13 @@ public class MainActivity extends Activity {
     private TextToSpeech tts; private boolean ttsReady=false,busy=false; private int screen=0,requestGeneration=0;
     private static final class Message { private final String role,text; Message(String r,String t){role=r;text=t;} String role(){return role;} String text(){return text;} }
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);config=new SecureConfig(this);tasks=new TaskStore(this);automations=new AutomationStore(this);
+        super.onCreate(state);config=new SecureConfig(this);tasks=new TaskStore(this);automations=new AutomationStore(this);reminders=new ReminderManager(this);reminders.restore();
         tts=new TextToSpeech(this,status->{if(status==TextToSpeech.SUCCESS&&tts!=null){ttsReady=true;tts.setLanguage(new Locale("es","DO"));}});
-        show(0);
+        show(ReminderManager.OPEN.equals(getIntent().getAction())?2:0);
         if(Intent.ACTION_ASSIST.equals(getIntent().getAction()))root.post(this::listen);
     }
-    @Override protected void onResume(){super.onResume();if(root!=null&&(screen==1||screen==3||screen==4||screen==5)){if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();}else if(automations.inboxEnabled())NotificationInboxService.refreshActive();show(screen);}}
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(Intent.ACTION_ASSIST.equals(intent.getAction())){show(0);root.post(this::listen);}}
+    @Override protected void onResume(){super.onResume();if(root!=null&&screen==2){show(2);}else if(root!=null&&(screen==1||screen==3||screen==4||screen==5)){if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();}else if(automations.inboxEnabled())NotificationInboxService.refreshActive();show(screen);}}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(ReminderManager.OPEN.equals(intent.getAction())){show(2);return;}if(Intent.ACTION_ASSIST.equals(intent.getAction())){show(0);root.post(this::listen);}}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable round(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
@@ -125,6 +126,7 @@ public class MainActivity extends Activity {
         add(hero,text(automations.active()?"Conversación: "+automations.target():"Crea una respuesta temporal para una conversación de WhatsApp compatible.",14,MUTED,false),0,8);
         add(hero,button(automations.active()?"Administrar regla":"Configurar respuestas",()->show(5),true),0,0);add(content,hero,0,10);
         LinearLayout featured=row();tile(featured,"✉","Bandeja inteligente","Avisos de mensajes y correo",()->show(5));tile(featured,"◉","Conexiones","Permisos e integraciones",()->show(3));add(content,featured,0,10);
+        LinearLayout scheduled=card();add(scheduled,text("Recordatorios programados",18,INK,true),0,4);add(scheduled,text("Programa un aviso personal desde Mi día. Funciona sin conexión; Android puede retrasar el aviso.",14,MUTED,false),0,8);add(scheduled,button("Administrar recordatorios",()->show(2),false),0,0);add(content,scheduled,0,10);
         add(content,text("CONTROL DEL DISPOSITIVO",11,TEAL,true),6,7);
         String[][] quick={{"Conectividad","◉","Wi-Fi","Abre wifi","⌁","Bluetooth","Abre bluetooth","⚙","Ajustes","Abre ajustes"},{"Comunicación","◆","WhatsApp","Abre whatsapp","✉","Correo","Abre correo","◎","Contactos","Abre contactos"},{"Productividad","▣","Cámara","Abre cámara","▤","Calculadora","Abre calculadora","▦","Calendario","Abre calendario"},{"En movimiento","◷","5 minutos","Pon un temporizador de 5 minutos","◴","Alarma 07:30","Alarma a las 07:30","⌖","Mapa","Navega a Santo Domingo"},{"Control de hardware","◈","Linterna +","Enciende linterna","◇","Linterna −","Apaga linterna","▴","Subir volumen","Sube volumen","▾","Bajar volumen","Baja volumen","◐","No molestar","Abre no molestar","▣","Batería","Abre batería"}};
         for(String[] g:quick){add(content,text(g[0],16,INK,true),8,8);for(int i=1;i<g.length;i+=6){LinearLayout r=row();for(int j=i;j<Math.min(i+6,g.length);j+=3){String cmd=g[j+2];tile(r,g[j],g[j+1],"Abrir",()->{LocalCommand lc=LocalCommand.parse(cmd);if(lc!=null)confirm(lc);});}if(i+6>g.length){View spacer=new View(this);r.addView(spacer,new LinearLayout.LayoutParams(0,1,1));}add(content,r,0,8);}}
@@ -138,9 +140,32 @@ public class MainActivity extends Activity {
         ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(Math.max(1,list.size()));bar.setProgress(done);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(TEAL));add(summary,bar,4,4);add(summary,text("Se guardan en este dispositivo, incluso sin internet.",12,MUTED,false),4,0);add(content,summary,0,12);
         add(content,button("＋  Nueva tarea",this::newTask,true),0,12);
         if(list.isEmpty())add(content,text("Todavía no hay tareas. Añade lo primero que quieres hacer hoy.",15,MUTED,false),6,10);
-        for(TaskStore.Task t:list){LinearLayout c=card();CheckBox check=new CheckBox(this);check.setText(t.title);check.setTextSize(16);check.setTextColor(t.done?MUTED:INK);check.setChecked(t.done);check.setOnCheckedChangeListener((b,v)->{tasks.toggle(t.id);show(2);});add(c,check,0,4);LinearLayout r=row();Button calendar=button("Agendar",()->confirm(new LocalCommand("event",t.title)),false);Button del=button("Eliminar",()->new AlertDialog.Builder(this).setTitle("Eliminar tarea").setMessage(t.title).setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",(d,w)->{tasks.remove(t.id);show(2);}).show(),false);r.addView(calendar,new LinearLayout.LayoutParams(0,-2,1));r.addView(del,new LinearLayout.LayoutParams(0,-2,1));add(c,r,0,0);add(content,c,0,8);}
+        for(TaskStore.Task t:list){LinearLayout c=card();CheckBox check=new CheckBox(this);check.setText(t.title);check.setTextSize(16);check.setTextColor(t.done?MUTED:INK);check.setChecked(t.done);check.setOnCheckedChangeListener((b,v)->{if(v)reminders.cancel(t.id);tasks.toggle(t.id);show(2);});add(c,check,0,4);LinearLayout r=row();Button calendar=button("Agendar",()->confirm(new LocalCommand("event",t.title)),false);Button del=button("Eliminar",()->new AlertDialog.Builder(this).setTitle("Eliminar tarea").setMessage(t.title).setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",(d,w)->{reminders.cancel(t.id);tasks.remove(t.id);show(2);}).show(),false);r.addView(calendar,new LinearLayout.LayoutParams(0,-2,1));r.addView(del,new LinearLayout.LayoutParams(0,-2,1));add(c,r,0,0);String reminderLabel=reminders.label(t.id);if(!reminderLabel.isEmpty())add(c,text(reminderLabel,13,MUTED,false),5,2);if(!t.done){add(c,button(reminders.at(t.id)>0?"Cambiar recordatorio":"Programar recordatorio",()->reminderDialog(t),false),4,0);if(reminders.at(t.id)>0)add(c,button("Cancelar recordatorio",()->{reminders.cancel(t.id);show(2);},false),2,0);}add(content,c,0,8);}
     }
     private void newTask(){EditText e=field("","Ej. Revisar pendientes",false);e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);new AlertDialog.Builder(this).setTitle("Nueva tarea").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Guardar",(d,w)->{try{tasks.add(e.getText().toString());show(2);}catch(Exception ex){notice(ex.getMessage());}}).show();}
+    private void reminderDialog(TaskStore.Task t){
+        new AlertDialog.Builder(this).setTitle("Programar recordatorio").setItems(new String[]{"En 1 minuto","En 15 minutos","En 1 hora","Elegir fecha y hora"},(d,i)->{
+            if(i<3){long[] mins={1,15,60};confirmReminder(t,System.currentTimeMillis()+mins[i]*60000L);return;}
+            Calendar now=Calendar.getInstance();
+            DatePickerDialog date=new DatePickerDialog(this,(view,y,m,day)->{
+                TimePickerDialog time=new TimePickerDialog(this,(v,h,min)->{Calendar when=Calendar.getInstance();when.clear();when.set(y,m,day,h,min);confirmReminder(t,when.getTimeInMillis());},now.get(Calendar.HOUR_OF_DAY),now.get(Calendar.MINUTE),android.text.format.DateFormat.is24HourFormat(this));time.show();
+            },now.get(Calendar.YEAR),now.get(Calendar.MONTH),now.get(Calendar.DAY_OF_MONTH));
+            date.getDatePicker().setMinDate(System.currentTimeMillis()-1000);date.show();
+        }).setNegativeButton("Cancelar",null).show();
+    }
+    private void confirmReminder(TaskStore.Task t,long when){
+        if(!ReminderPolicy.validSchedule(when,System.currentTimeMillis())){notice("Selecciona una hora futura, dentro del próximo año.");return;}
+        new AlertDialog.Builder(this).setTitle("Confirmar aviso personal").setMessage(t.title+"\n"+java.text.DateFormat.getDateTimeInstance().format(new Date(when))+"\n\nAndroid puede retrasar el aviso. No se enviará ningún mensaje a otras personas.").setNegativeButton("Cancelar",null).setPositiveButton("Programar",(d,w)->scheduleReminder(t.id,when)).show();
+    }
+    private void scheduleReminder(String id,long when){
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+            pendingReminderId=id;pendingReminderAt=when;requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},122);return;
+        }
+        if(!reminders.allowed()){
+            new AlertDialog.Builder(this).setTitle("Notificaciones desactivadas").setMessage("Activa las notificaciones de Nexora en Android y vuelve a programar el aviso.").setNegativeButton("Cancelar",null).setPositiveButton("Ajustes",(d,w)->startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()))).show();return;
+        }
+        if(reminders.schedule(id,when)){notice("Recordatorio programado");show(2);}else notice("No se programó el aviso. Comprueba la hora y vuelve a intentarlo.");
+    }
     private void confirm(LocalCommand c){
         String label=switch(c.type()){case "dial"->"Abrir marcador";case "timer"->"Preparar temporizador";case "alarm"->"Preparar alarma";case "draft_sms","draft_email","draft_whatsapp"->"Preparar borrador (no enviar)";case "event"->"Preparar evento";case "torch_on"->"Encender linterna";case "torch_off"->"Apagar linterna";case "volume_up"->"Subir volumen multimedia";case "volume_down"->"Bajar volumen multimedia";case "inbox"->"Abrir bandeja local";case "share"->"Abrir hoja de compartir";default->"Abrir "+c.type();};
         new AlertDialog.Builder(this).setTitle(label).setMessage(c.arg().isEmpty()?"Continuar en la aplicación de Android correspondiente.":c.arg()).setNegativeButton("Cancelar",null).setPositiveButton("Continuar",(d,w)->execute(c)).show();
@@ -247,7 +272,7 @@ public class MainActivity extends Activity {
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){pendingTorch=enable;requestPermissions(new String[]{android.Manifest.permission.CAMERA},121);return;}
         try{android.hardware.camera2.CameraManager cm=(android.hardware.camera2.CameraManager)getSystemService(CAMERA_SERVICE);for(String id:cm.getCameraIdList()){android.hardware.camera2.CameraCharacteristics c=cm.getCameraCharacteristics(id);if(Boolean.TRUE.equals(c.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE))){cm.setTorchMode(id,enable);notice(enable?"Linterna encendida":"Linterna apagada");return;}}notice("Este dispositivo no tiene flash disponible.");}catch(Exception e){notice("No se pudo controlar la linterna.");}
     }
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==121&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)torch(pendingTorch);}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==121&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)torch(pendingTorch);if(request==122){String id=pendingReminderId;long when=pendingReminderAt;pendingReminderId=null;pendingReminderAt=0;if(id!=null&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)scheduleReminder(id,when);else notice("No se programó el aviso: permiso de notificaciones no concedido.");}}
     private void settings(){
         ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Tu espacio",28,INK,true),2,4);add(content,text("Personaliza cómo te acompaña Nexora.",14,MUTED,false),0,12);
