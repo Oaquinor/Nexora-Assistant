@@ -8,3 +8,6 @@
 
 ## Preview 0.3 — automatizaciones
 [APK de Android](Nexora-0.3.0-preview.apk), paquete `com.ojunny.nexora.preview03`, versión debug firmada. Código main `4da460ced759b77df40dc895f262e1fa025a65dc`; [CI #6](https://github.com/Oaquinor/Nexora-Assistant/actions/runs/51998787746). SHA-256 `d21c0812605d0d766760d3413ded490c9c3d36bcd2cbad56a7e716c744098ed3`. Incluye notificaciones y reglas locales opt-in, respuesta directa únicamente cuando Android ofrece compatibilidad. Prueba WhatsApp física y conexión real OpenAI pendientes; no es una publicación final.
+
+## Preview 0.5 — selección de modelos y recordatorios
+[APK Android](Nexora-0.5.0-preview.apk), paquete QA independiente `com.ojunny.nexora.preview05`. Código `bcbe97f21eb72c246af49755387a70cbcd338a68`; [CI](https://github.com/Oaquinor/Nexora-Assistant/actions/runs/52018759397) compilación, pruebas y Android 15 exitosos. SHA-256 `d37a08a82edac6172b1296a661abdab03b53c646e4a7868a5811dfbd035aef40`. Automático y manual por catálogo autorizado, recordatorios locales probados. Vinculación a proveedor real y WhatsApp físico pendientes. Es una instalación de prueba independiente; no migra datos de versiones anteriores.
