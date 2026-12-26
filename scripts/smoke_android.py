@@ -16,11 +16,13 @@ def choose(label):
     for _ in range(3):
         root=dump()
         for n in root.iter("node"):
-            if n.get("text")==label or n.get("content-desc")==label:
+            if any(n.get(key, "").casefold()==label.casefold() for key in ("text", "content-desc")):
                 m=list(map(int,re.findall(r"\d+",n.attrib["bounds"])))
                 if len(m)==4 and m[2]>m[0] and m[3]>m[1]:
                     adb("shell","input","tap",str((m[0]+m[2])//2),str((m[1]+m[3])//2));time.sleep(.5);return
         time.sleep(.6)
+    shot("failure-control")
+    (OUT/"failure-hierarchy.xml").write_bytes(ET.tostring(root,encoding="utf-8"))
     raise AssertionError("Control unavailable: "+label)
 def contains(value):
     root=dump()
@@ -38,7 +40,15 @@ def main():
     choose("Flujos");contains("Centro de automatización");shot("03-flujos")
     choose("Configurar respuestas");contains("Mensajería inteligente");contains("Permitir acceso a notificaciones");shot("04-reglas-sin-permiso")
     choose("Mi día");contains("Mi día");choose("＋  Nueva tarea")
-    adb("shell","input","text","QA%starea");choose("Guardar");contains("QA tarea");shot("05-tarea")
+    contains("Nueva tarea");shot("05a-dialogo")
+    adb("shell","input","text","QA%starea")
+    contains("QA tarea")
+    # Some Android themes uppercase dialog buttons and the IME can obscure them.
+    ime=adb("shell","dumpsys","input_method").decode(errors="replace")
+    if re.search(r"\bmInputShown=true\b",ime):
+        adb("shell","input","keyevent","4");time.sleep(.5)
+    shot("05b-dialogo-escrito")
+    choose("Guardar");contains("QA tarea");shot("05-tarea")
     adb("shell","am","force-stop",P);launch();choose("Mi día");contains("QA tarea")
     choose("Inicio");contains("NEXORA")
     print("PASS: launch, connections, automation, permission gate, task persists after restart")
