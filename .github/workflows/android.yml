@@ -37,9 +37,6 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 18
-    env:
-      ANDROID_AVD_HOME: ${{ runner.temp }}/nexora-avd
-      ANDROID_USER_HOME: ${{ runner.temp }}/nexora-android
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -50,6 +47,10 @@ jobs:
         with:
           name: Nexora-Android-QA
           path: smoke-apk
+      - name: Set isolated emulator directories
+        run: |
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/nexora-avd" >> "$GITHUB_ENV"
+          echo "ANDROID_USER_HOME=$RUNNER_TEMP/nexora-android" >> "$GITHUB_ENV"
       - name: Install emulator and launch synthetic device
         run: |
           test -c /dev/kvm
