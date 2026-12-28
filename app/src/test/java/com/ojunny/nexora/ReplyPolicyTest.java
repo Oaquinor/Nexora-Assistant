@@ -34,4 +34,12 @@ public class ReplyPolicyTest {
         assertEquals("inbox",LocalCommand.parse("Abre notificaciones").type());
         assertNull(LocalCommand.parse("borra todos mis datos"));
     }
+    @Test public void notificationConsentRequiresExplicitAppSelection(){
+        java.util.Set<String> chosen=java.util.Set.of("com.whatsapp");
+        assertFalse(ReplyPolicy.consentedApp("com.whatsapp",true,java.util.Set.of()));
+        assertTrue(ReplyPolicy.consentedApp("com.whatsapp",true,chosen));
+        assertFalse(ReplyPolicy.consentedApp("com.whatsapp.w4b",true,chosen));
+        assertFalse(ReplyPolicy.consentedApp("com.whatsapp",false,chosen));
+        assertFalse(ReplyPolicy.consentedApp("unknown.app",true,java.util.Set.of("unknown.app")));
+    }
 }

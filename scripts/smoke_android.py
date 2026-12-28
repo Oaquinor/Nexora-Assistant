@@ -1,7 +1,7 @@
 """Smoke test on an authorized synthetic AVD. No real notifications, accounts or messages."""
 import os,re,subprocess,time,xml.etree.ElementTree as ET
 from pathlib import Path
-P="com.ojunny.nexora.preview05"
+P="com.ojunny.nexora.preview06"
 OUT=Path(os.environ.get("NEXORA_SMOKE_OUT","smoke-results"));OUT.mkdir(exist_ok=True)
 def adb(*args):
     return subprocess.check_output(["adb",*args], timeout=45)
@@ -12,14 +12,15 @@ def dump():
             return ET.fromstring(adb("shell","cat","/sdcard/nexora.xml"))
         except (subprocess.SubprocessError,ET.ParseError):time.sleep(1)
     raise RuntimeError("No UI hierarchy")
-def choose(label):
-    for _ in range(3):
+def choose(label,scroll=False):
+    for attempt in range(5 if scroll else 3):
         root=dump()
         for n in root.iter("node"):
             if any(n.get(key, "").replace("’", "\x27").casefold()==label.replace("’", "\x27").casefold() for key in ("text", "content-desc")):
                 m=list(map(int,re.findall(r"\d+",n.attrib["bounds"])))
                 if len(m)==4 and m[2]>m[0] and m[3]>m[1]:
                     adb("shell","input","tap",str((m[0]+m[2])//2),str((m[1]+m[3])//2));time.sleep(.5);return
+        if scroll:adb("shell","input","swipe","400","1150","400","480","400")
         time.sleep(.6)
     shot("failure-control")
     (OUT/"failure-hierarchy.xml").write_bytes(ET.tostring(root,encoding="utf-8"))
@@ -31,6 +32,50 @@ def shot(name):
     (OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
 def launch():
     adb("shell","am","start","-W","-n",P+"/com.ojunny.nexora.MainActivity");time.sleep(1)
+def hide_ime():
+    ime=adb("shell","dumpsys","input_method").decode(errors="replace")
+    if re.search(r"\bmInputShown=true\b",ime):
+        adb("shell","input","keyevent","4");time.sleep(.5)
+def routine_task(title):
+    choose("Agregar paso");choose("Añadir una tarea")
+    adb("shell","input","text",title.replace(" ","%s"));contains(title);hide_ime();choose("Añadir")
+def routine_smoke():
+    choose("Flujos");choose("Mis rutinas",scroll=True);contains("Mis rutinas")
+    choose("＋ Crear rutina");adb("shell","input","text","QA%srutina");contains("QA rutina");hide_ime()
+    choose("Agregar paso");choose("Volumen multimedia al 50%")
+    routine_task("QA paso ejecutado");routine_task("QA paso detenido")
+    choose("Guardar");contains("QA rutina");shot("10-rutina-creada")
+    adb("shell","am","force-stop",P);launch();choose("Flujos");choose("Mis rutinas",scroll=True)
+    contains("QA rutina")
+    # User-facing launcher shortcut must exist; invocation can only navigate.
+    assert "routines" in adb("shell","dumpsys","shortcut").decode(errors="replace")
+    choose("Revisar e iniciar",scroll=True);choose("Iniciar revisión")
+    contains("0 de 3 pasos completados");shot("11-rutina-revision")
+    choose("Ejecutar paso 1");choose("Ejecutar");contains("Volumen aplicado:");contains("1 de 3 pasos completados")
+    choose("Ejecutar paso 2");choose("Ejecutar");contains("2 de 3 pasos completados");shot("12-rutina-progreso")
+    choose("Detener rutina");contains("Rutina detenida.");shot("13-rutina-detenida")
+    choose("Mi día");contains("QA paso ejecutado")
+    root=dump();assert not any("QA paso detenido" in n.get("text","") for n in root.iter("node"))
+    assert sum(n.get("text","")=="QA paso ejecutado" for n in root.iter("node"))==1
+    shot("14-rutina-resultado")
+    # Capture shortcut navigation without executing any action.
+    adb("shell","am","start","-W","-n",P+"/com.ojunny.nexora.MainActivity","-a","com.ojunny.nexora.OPEN_ROUTINES")
+    time.sleep(1);contains("Mis rutinas")
+    choose("Revisar e iniciar",scroll=True);choose("Iniciar revisión");contains("0 de 3 pasos completados")
+    adb("shell","input","keyevent","3");time.sleep(1);launch()
+    # Reopening from the launcher may open a new activity; no run may be resumed.
+    choose("Flujos");choose("Mis rutinas",scroll=True)
+    assert not any(n.get("text","")=="Ejecutar paso 1" for n in dump().iter("node"))
+    shot("15-rutina-sin-reanudacion")
+def privacy_smoke():
+    choose("Flujos");choose("Configurar respuestas");choose("Permitir acceso a notificaciones");choose("Ir a permisos")
+    # Disposable AVD only: grant Android notification listener after user's in-app opt-in.
+    adb("shell","cmd","notification","allow_listener",P+"/com.ojunny.nexora.NotificationInboxService")
+    adb("shell","input","keyevent","4");time.sleep(2)
+    contains("0 de 6 aplicaciones autorizadas");choose("Elegir aplicaciones",scroll=True)
+    choose("Gmail");choose("Guardar selección");contains("1 de 6 aplicaciones autorizadas");shot("16-privacidad-permitida")
+    choose("Elegir aplicaciones",scroll=True);choose("Gmail");choose("Guardar selección");contains("0 de 6 aplicaciones autorizadas");shot("17-privacidad-revocada")
+    adb("shell","cmd","notification","disallow_listener",P+"/com.ojunny.nexora.NotificationInboxService")
 def main():
     for setting in ["window_animation_scale","transition_animation_scale","animator_duration_scale"]:
         adb("shell","settings","put","global",setting,"0")
@@ -73,6 +118,7 @@ def main():
     adb("shell","cmd","statusbar","expand-notifications");time.sleep(1);shot("08-aviso-android")
     adb("shell","cmd","statusbar","collapse")
     launch();choose("Mi día");contains("Aviso emitido a Android");shot("09-aviso-emitido")
+    routine_smoke();privacy_smoke()
     choose("Inicio");contains("NEXORA")
-    print("PASS: launch, connections, automation, permission gate, task persists after restart; local reminder denied, scheduled, canceled, delivered by Android")
+    print("PASS: launch, connections, automation, permission gate, task persists after restart; local reminder denied, scheduled, canceled, delivered by Android; local routine persisted, reviewed, volume applied and task saved, stopped without next task; privacy selection granted/revoked")
 if __name__=="__main__":main()

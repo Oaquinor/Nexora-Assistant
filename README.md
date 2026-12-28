@@ -1,6 +1,6 @@
 # Nexora Assistant
 
-**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Primera versión alfa para pruebas privadas.
+**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Preview 0.6 para pruebas privadas.
 
 ## Lo que incluye
 - Asistente conversacional con texto, dictado por el reconocedor de voz de Android (según disponibilidad del dispositivo) y lectura TTS.
@@ -12,11 +12,11 @@
 **Importante:** la cuenta ChatGPT/Codex se autentica de forma oficial desde OpenClaw en el equipo/servidor, mediante las opciones de OpenClaw que admita tu cuenta. Una suscripción de ChatGPT no equivale a crédito API ilimitado ni garantiza todos los modelos. Nexora nunca pide contraseña, cookie, ni token OAuth de ChatGPT. Actualmente la app utiliza el agente y modelo configurado en el servidor; no lee conversaciones existentes de ChatGPT.
 
 ## Instalar y conectar
-1. Instala la APK alfa de GitHub Actions en un dispositivo Android 8 o superior. Es una compilación de pruebas, no una publicación en Google Play.
+1. Instala la APK preview validada de GitHub Actions en un dispositivo Android 8 o superior. Es una compilación de pruebas, no una publicación en Google Play.
 2. En tu equipo/servidor con OpenClaw, configura el proveedor por los mecanismos documentados: https://docs.openclaw.ai/providers/openai/setup y https://docs.openclaw.ai/providers/openai/authentication. Para iniciar sesión con Codex: `openclaw models auth login --provider openai --method oauth` (o la opción Sign in with ChatGPT cuando esté disponible para tu cuenta). Verifica el agente con `openclaw models status`.
 3. Habilita el endpoint HTTP de Chat Completions en el Gateway **solo en una instancia que controles** mediante `gateway.http.endpoints.chatCompletions.enabled: true`. Mantén el Gateway en loopback; utiliza un agente dedicado con acceso limitado y aprobación para acciones con efectos externos. La credencial del Gateway es de operador y no debe entregarse a teléfonos.
 4. Ejecuta Nexora Bridge con Python 3.11+ en el mismo equipo. Revisa [la guía de conexión](docs/SETUP.md). El bridge limita modelo y campos, exige token separado, rechaza redirecciones y limita concurrencia y frecuencia. No es un servidor multiusuario ni sustituye permisos de herramientas OpenClaw.
-5. Usa HTTPS de confianza (por ejemplo un proxy en una red privada VPN), configura el origen de Nexora Bridge, su token y el agente en la pestaña **Conexión**. No uses un token de Gateway como token móvil.
+5. El operador utiliza HTTPS de confianza en una red privada y crea una invitación NX1 temporal siguiendo [el piloto privado](docs/PRIVATE-PILOT.md). El usuario solo introduce esa invitación desde **Conexiones → Vincular cuenta de IA**. El token de Gateway nunca llega al teléfono.
 6. Enviar «Hola» verifica la conversación real. Las acciones locales funcionan sin conexión; escribe «abre bluetooth», «navega a Santo Domingo» o «pon un temporizador de 5 minutos» y confirma.
 
 ## Compilar
@@ -50,3 +50,9 @@ Nexora ofrece Inicio / Acciones / Mi día / Perfil. El usuario no configura Open
 
 ### Nexora 0.4 Preview — local reminders
 Create a task in **Mi día**, then schedule an approximate personal notification for a relative time or selected date/time. Android notification permission is requested only when scheduling; denied permission does not schedule an alert. Changing the time replaces the previous alarm, and cancelling, completing or deleting the task removes the pending alert. Scheduled reminders are restored after reboot/next launch if still valid; Android may delay delivery in battery-saving modes or cancel it after a force-stop until the application is reopened. Reminders overdue more than 24 hours are marked expired. Task content remains on-device; the lock-screen public preview is generic. No exact-alarm permission, background microphone, remote action or external message is involved. This is a separate QA package, not an update of the 0.3 installation.
+
+### 0.5 Preview — selección de modelos
+El panel Conexiones permite escoger un agente del catálogo de la instancia vinculada o activar modo automático (bloquea la selección manual). El catálogo de pruebas no acredita disponibilidad de un proveedor ni de un modelo en el plan ChatGPT.
+
+### 0.6 Preview — rutinas locales y privacidad
+Crea y edita rutinas de hasta cinco pasos desde **Flujos → Mis rutinas**. Revisa y confirma cada acción, observa el progreso y detén la ejecución. No requieren cuenta de IA. Puedes acceder mediante el acceso directo del launcher; no ejecuta por sí solo. Cada aplicación para la bandeja de notificaciones debe habilitarse individualmente, incluso después del permiso global de Android. Consulta [el benchmark y roadmap](docs/MARKET-AND-ROADMAP.md). No se afirma la conexión real de proveedor, hotword permanente ni WhatsApp físico.

@@ -31,7 +31,7 @@ public final class NotificationInboxService extends NotificationListenerService 
     private static final LinkedHashMap<String,Entry> INBOX=new LinkedHashMap<>();
     private static NotificationInboxService instance;
     static boolean connected(){synchronized(LOCK){return instance!=null;}}
-    static List<Entry> snapshot(){synchronized(LOCK){ArrayList<Entry> entries=new ArrayList<>(INBOX.values());java.util.Collections.reverse(entries);return entries;}}
+    static List<Entry> snapshot(){synchronized(LOCK){ArrayList<Entry> entries=new ArrayList<>();if(instance!=null){AutomationStore store=new AutomationStore(instance);for(Entry e:INBOX.values())if(store.allowedPackage(e.pkg))entries.add(e);}java.util.Collections.reverse(entries);return entries;}}
     static void clear(){synchronized(LOCK){INBOX.clear();}}
     static String appLabel(String pkg){return switch(pkg){case "com.whatsapp"->"WhatsApp";case "com.whatsapp.w4b"->"WhatsApp Business";case "com.google.android.gm"->"Gmail";case "com.google.android.apps.messaging"->"Mensajes";case "org.telegram.messenger"->"Telegram";case "org.thoughtcrime.securesms"->"Signal";default->"Otra aplicación";};}
     @Override public void onListenerConnected(){
@@ -52,13 +52,11 @@ public final class NotificationInboxService extends NotificationListenerService 
     @Override public void onNotificationPosted(StatusBarNotification sbn){try{
         AutomationStore store=new AutomationStore(this);if(!store.inboxEnabled())return;
         Entry entry=save(sbn);if(entry==null||!entry.canAutomate)return;
-        String message=store.template();
-        if(message.isEmpty())return;
-        if(store.reserve(entry.pkg,entry.shortcut,entry.sender,entry.time,entry.group,entry.incoming,entry.canReply))store.record(dispatch(entry,message));
+        store.dispatchAuto(entry.pkg,entry.shortcut,entry.sender,entry.time,entry.group,entry.incoming,entry.canReply,message->dispatch(entry,message));
     }catch(RuntimeException ignored){/* fail closed; no automatic retry */}}
     @Override public void onNotificationRemoved(StatusBarNotification sbn){synchronized(LOCK){INBOX.remove(sbn.getKey());}}
     private Entry save(StatusBarNotification sbn){
-        if(!ReplyPolicy.readableApp(sbn.getPackageName())||sbn.getNotification()==null)return null;
+        if(!new AutomationStore(this).allowedPackage(sbn.getPackageName())||sbn.getNotification()==null)return null;
         Notification n=sbn.getNotification();
         if((n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||(n.flags&Notification.FLAG_ONGOING_EVENT)!=0||Notification.CATEGORY_CALL.equals(n.category))return null;
         Bundle x=n.extras;if(x==null)return null;
@@ -81,7 +79,7 @@ public final class NotificationInboxService extends NotificationListenerService 
         }
         Notification.Action action=replyAction(n,sbn.getPackageName());
         Entry entry=new Entry(sbn.getKey(),sbn.getPackageName(),title,text,shortcut,sender,time,group,incoming,action);
-        synchronized(LOCK){INBOX.remove(entry.key);INBOX.put(entry.key,entry);while(INBOX.size()>30){String first=INBOX.keySet().iterator().next();INBOX.remove(first);}}
+        synchronized(LOCK){if(!new AutomationStore(this).allowedPackage(entry.pkg))return null;INBOX.remove(entry.key);INBOX.put(entry.key,entry);while(INBOX.size()>30){String first=INBOX.keySet().iterator().next();INBOX.remove(first);}}
         return entry;
     }
     private static String bounded(CharSequence value,int limit){if(value==null)return "";String s=value.toString().trim();return s.substring(0,Math.min(limit,s.length()));}
@@ -98,12 +96,12 @@ public final class NotificationInboxService extends NotificationListenerService 
         }
         return null;
     }
-    static boolean manualReply(String key,String message){
-        NotificationInboxService s;Entry e;synchronized(LOCK){s=instance;e=INBOX.get(key);}
-        return s!=null&&e!=null&&new AutomationStore(s).inboxEnabled()&&s.dispatch(e,message);
+    static boolean manualReply(Entry reviewed,String message){
+        NotificationInboxService s; synchronized(LOCK){s=instance;}
+        return s!=null&&reviewed!=null&&new AutomationStore(s).dispatchManual(reviewed.pkg,()->s.dispatch(reviewed,message));
     }
     private boolean dispatch(Entry entry,String message){
-        if(!entry.canReply||message==null||message.trim().isEmpty()||message.length()>500)return false;
+        if(!new AutomationStore(this).allowedPackage(entry.pkg)||!entry.canReply||message==null||message.trim().isEmpty()||message.length()>500)return false;
         // Re-resolve active notification, never use a removed or changed PendingIntent.
         try{
             StatusBarNotification[] active=getActiveNotifications(new String[]{entry.key});

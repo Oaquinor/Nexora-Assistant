@@ -8,7 +8,9 @@ final class ReplyPolicy {
     static final long COOLDOWN=15*MINUTE;
     static final long MAX_AGE=2*MINUTE;
     static boolean supportedApp(String pkg){return "com.whatsapp".equals(pkg)||"com.whatsapp.w4b".equals(pkg);}
-    static boolean readableApp(String pkg){return supportedApp(pkg)||"com.google.android.gm".equals(pkg)||"com.google.android.apps.messaging".equals(pkg)||"org.telegram.messenger".equals(pkg)||"org.thoughtcrime.securesms".equals(pkg);}
+    static final java.util.List<String> READABLE=java.util.Collections.unmodifiableList(java.util.Arrays.asList("com.whatsapp","com.whatsapp.w4b","com.google.android.gm","com.google.android.apps.messaging","org.telegram.messenger","org.thoughtcrime.securesms"));
+    static boolean readableApp(String pkg){return pkg!=null&&READABLE.contains(pkg);}
+    static boolean consentedApp(String pkg,boolean inboxEnabled,java.util.Set<String> selected){return inboxEnabled&&readableApp(pkg)&&selected!=null&&selected.contains(pkg);}
     static boolean eligible(String pkg,String shortcut,String sender,boolean group,boolean incoming,boolean replyAvailable){
         return supportedApp(pkg)&&shortcut!=null&&!shortcut.isEmpty()&&sender!=null&&!sender.isEmpty()&&!group&&incoming&&replyAvailable;
     }

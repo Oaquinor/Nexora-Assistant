@@ -21,7 +21,7 @@ final class TaskStore {
     }
     private void write(ArrayList<Task> tasks){
         JSONArray a=new JSONArray();try{for(Task t:tasks)a.put(new JSONObject().put("id",t.id).put("title",t.title).put("done",t.done));}catch(JSONException e){throw new IllegalStateException(e);}
-        prefs.edit().putString("tasks",a.toString()).apply();
+        if(!prefs.edit().putString("tasks",a.toString()).commit())throw new IllegalStateException("No se pudieron guardar las tareas.");
     }
     void add(String title){String s=title.trim();if(s.isEmpty()||s.length()>200)throw new IllegalArgumentException("Escribe una tarea de hasta 200 caracteres.");ArrayList<Task>a=read();if(a.size()>=200)throw new IllegalArgumentException("Elimina algunas tareas primero.");a.add(0,new Task(UUID.randomUUID().toString(),s,false));write(a);}
     void toggle(String id){ArrayList<Task>a=read();for(int i=0;i<a.size();i++){Task t=a.get(i);if(t.id.equals(id)){a.set(i,new Task(t.id,t.title,!t.done));break;}}write(a);}
