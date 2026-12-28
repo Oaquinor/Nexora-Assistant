@@ -1,6 +1,6 @@
 # Nexora Assistant
 
-**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Preview 0.6 para pruebas privadas.
+**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Preview 0.7 para pruebas privadas.
 
 ## Lo que incluye
 - Asistente conversacional con texto, dictado por el reconocedor de voz de Android (según disponibilidad del dispositivo) y lectura TTS.
@@ -43,7 +43,7 @@ Nexora ofrece Inicio / Acciones / Mi día / Perfil. El usuario no configura Open
 
 ## 0.3 Preview: conexiones y automatizaciones
 - Un centro de conexiones distingue cuenta de IA, acceso real a notificaciones y capacidades propias de Android.
-- Bandeja local de avisos de WhatsApp, WhatsApp Business, Gmail, Mensajes, Telegram y Signal, con consentimiento del usuario. No se guarda ni se transmite el contenido a servidor alguno.
+- Bandeja local de avisos de WhatsApp, WhatsApp Business, Gmail, Mensajes, Telegram y Signal, con consentimiento del usuario. La bandeja local por sí sola no guarda ni transmite el contenido a servidor alguno; desde 0.7 sólo se comparte un mensaje si el usuario autoriza expresamente un borrador con IA.
 - Respuesta manual con revisión; regla temporal opt-in para **una conversación individual WhatsApp inequívocamente identificada por Android** (API 30+, MessagingStyle, shortcut, remitente estable y respuesta directa). Requiere nueva notificación, nunca grupos, adjuntos, mensajes previos o dudosos. Una respuesta cada 15 minutos y máximo 3/hora. Límite 15 min, 1 o 4 horas; detener o revocar en cualquier momento.
 - Control de volumen multimedia y linterna con permiso y confirmación, ajustes de batería y No molestar, invocación por asistente digital estándar si el SO la admite. No hay servicio de accesibilidad ni control arbitrario de otras apps.
 - La recepción real de WhatsApp y disponibilidad de metadatos varían por versión/Android, y todavía deben verificarse en un Android físico; si la app no ofrece atributos inequívocos, Nexora no automatiza. La confirmación de Android no acredita entrega por WhatsApp. El motor de IA sigue pendiente de servidor administrado y autorización oficial.
@@ -58,3 +58,8 @@ El panel Conexiones permite escoger un agente del catálogo de la instancia vinc
 Crea y edita rutinas de hasta cinco pasos desde **Flujos → Mis rutinas**. Revisa y confirma cada acción, observa el progreso y detén la ejecución. No requieren cuenta de IA. Puedes acceder mediante el acceso directo del launcher; no ejecuta por sí solo. Cada aplicación para la bandeja de notificaciones debe habilitarse individualmente, incluso después del permiso global de Android. Consulta [el benchmark y roadmap](docs/MARKET-AND-ROADMAP.md). No se afirma la conexión real de proveedor, hotword permanente ni WhatsApp físico.
 
 Prueba del Gateway real con proveedor sintético: [informe QA del 28 de diciembre](docs/OPENCLAW-GATEWAY-QA-2026-12-28.md).
+
+### 0.7 Preview — borradores contextuales con IA
+En **Flujos → Mensajería inteligente**, elige una notificación individual de WhatsApp/Business compatible y reciente (Android 11+). Nexora permite seleccionar el agente manual o automático, introducir tono y contexto opcionales, revisar exactamente el texto que se compartirá y solicitar un borrador a través del bridge privado. Se puede editar, cancelar o confirmar el envío; se verifica nuevamente el mensaje activo y el permiso antes de compartir y enviar. No se consulta el historial, no se usan reglas de plantilla para construir el borrador y no se envía nada sin revisión. Si la identidad, el contenido o el permiso cambian, se descarta la revisión.
+
+El endpoint nuevo se habilita sólo para agentes de texto explícitamente autorizados por el operador, según [piloto privado](docs/PRIVATE-PILOT.md). Las respuestas distintas y la abstención fueron probadas con un proveedor local sintético por medio del Gateway real; no representan calidad de un modelo real ni recepción real de WhatsApp. La automatización de texto fijo de 0.3 sigue siendo independiente. La 0.7 no ofrece respuestas dinámicas desatendidas.

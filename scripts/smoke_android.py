@@ -1,7 +1,7 @@
 """Smoke test on an authorized synthetic AVD. No real notifications, accounts or messages."""
 import os,re,subprocess,time,xml.etree.ElementTree as ET
 from pathlib import Path
-P="com.ojunny.nexora.preview06"
+P="com.ojunny.nexora.preview07"
 OUT=Path(os.environ.get("NEXORA_SMOKE_OUT","smoke-results"));OUT.mkdir(exist_ok=True)
 def adb(*args):
     return subprocess.check_output(["adb",*args], timeout=45)
@@ -89,7 +89,32 @@ def privacy_smoke():
     adb("shell","input","keyevent","4");time.sleep(2)
     contains("0 de 6 aplicaciones autorizadas");choose("Elegir aplicaciones",scroll=True)
     choose("Gmail");choose("Guardar selección");contains("1 de 6 aplicaciones autorizadas");shot("16-privacidad-permitida")
+    adb("shell","input","swipe","400","1150","400","420","400");time.sleep(.5)
+    contains("Vincula tu cuenta de IA para generar un borrador.")
+    assert not any("Generar borrador con IA" in n.get("text","") for n in dump().iter("node"))
+    shot("16a-borradores-sin-cuenta")
+    adb("shell","input","swipe","400","420","400","1150","400");time.sleep(.5)
     choose("Elegir aplicaciones",scroll=True);choose("Gmail");choose("Guardar selección");contains("0 de 6 aplicaciones autorizadas");shot("17-privacidad-revocada")
+    # A separate, no-network package on this disposable CI emulator produces
+    # synthetic MessagingStyle metadata. It is never included in the Nexora APK.
+    choose("Elegir aplicaciones",scroll=True);choose("WhatsApp");choose("Guardar selección")
+    contains("1 de 6 aplicaciones autorizadas")
+    adb("shell","am","start","-W","-n","com.whatsapp/com.ojunny.nexora.qa.FixtureActivity");time.sleep(1)
+    # Fixture activity finishes; current notification is genuinely received by Android.
+    choose("Actualizar bandeja",scroll=True)
+    choose("✦  Generar borrador con IA",scroll=True)
+    contains("Vincula tu cuenta de IA");contains("Los borradores personalizados requieren")
+    shot("18-qa-individual-sin-cuenta");choose("Cancelar")
+    choose("Responder con revisión",scroll=True);adb("shell","input","text","QA%stest%scancelado");contains("QA test cancelado");hide_ime();choose("Revisar")
+    contains("Confirmar envío a Contacto QA");shot("19-qa-confirmacion-cancelada")
+    choose("Seguir editando");choose("Cancelar")
+    assert adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="0","Synthetic reply dispatched without final approval"
+    for _ in range(3):adb("shell","input","swipe","400","420","400","1200","350")
+    choose("Elegir aplicaciones",scroll=True);choose("WhatsApp");choose("Guardar selección")
+    contains("0 de 6 aplicaciones autorizadas")
+    assert adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="0"
+    shot("20-qa-permiso-revocado")
+    adb("shell","uninstall","com.whatsapp")
     adb("shell","cmd","notification","disallow_listener",P+"/com.ojunny.nexora.NotificationInboxService")
 def main():
     for setting in ["window_animation_scale","transition_animation_scale","animator_duration_scale"]:
@@ -135,5 +160,5 @@ def main():
     launch();choose("Mi día");contains("Aviso emitido a Android");shot("09-aviso-emitido")
     routine_smoke();privacy_smoke()
     choose("Inicio");contains("NEXORA")
-    print("PASS: launch, connections, automation, permission gate, task persists after restart; local reminder denied, scheduled, canceled, delivered by Android; local routine persisted, reviewed, volume applied and task saved, stopped without next task, edited, external Android settings opened and deleted; privacy selection granted/revoked")
+    print("PASS: launch, connections, automation, permission gate, task persists after restart; local reminder denied, scheduled, canceled, delivered by Android; local routine persisted, reviewed, volume applied and task saved, stopped without next task, edited, external Android settings opened and deleted; privacy selection granted/revoked; eligible synthetic Android message blocked without linked account; canceled final review dispatched zero replies")
 if __name__=="__main__":main()

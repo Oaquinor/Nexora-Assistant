@@ -14,18 +14,19 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 
-/** Android notification access is explicitly enabled by the owner. Never uploads a notification. */
+/** Android notification access is explicitly enabled by the owner. The listener itself never uploads a notification. */
 public final class NotificationInboxService extends NotificationListenerService {
     static final class Entry {
         final String key,pkg,title,text,shortcut,sender;
         final long time;
-        final boolean group,incoming,canReply,canAutomate;
+        final boolean group,incoming,canReply,canAutomate,completePlain;
         final Notification.Action action;
-        Entry(String key,String pkg,String title,String text,String shortcut,String sender,long time,boolean group,boolean incoming,Notification.Action action){
-            this.key=key;this.pkg=pkg;this.title=title;this.text=text;this.shortcut=shortcut;this.sender=sender;this.time=time;this.group=group;this.incoming=incoming;this.action=action;
+        Entry(String key,String pkg,String title,String text,String shortcut,String sender,long time,boolean group,boolean incoming,boolean completePlain,Notification.Action action){
+            this.key=key;this.pkg=pkg;this.title=title;this.text=text;this.shortcut=shortcut;this.sender=sender;this.time=time;this.group=group;this.incoming=incoming;this.completePlain=completePlain;this.action=action;
             this.canReply=action!=null&&ReplyPolicy.supportedApp(pkg);
             this.canAutomate=ReplyPolicy.eligible(pkg,shortcut,sender,group,incoming,canReply);
         }
+        ReplyDraftPolicy.Snapshot draftSnapshot(){return new ReplyDraftPolicy.Snapshot(key,pkg,title,text,shortcut,sender,time,group,incoming,canReply,completePlain);}
     }
     private static final Object LOCK=new Object();
     private static final LinkedHashMap<String,Entry> INBOX=new LinkedHashMap<>();
@@ -62,7 +63,7 @@ public final class NotificationInboxService extends NotificationListenerService 
         Bundle x=n.extras;if(x==null)return null;
         String title=bounded(x.getCharSequence(Notification.EXTRA_TITLE),180);String text=bounded(x.getCharSequence(Notification.EXTRA_TEXT),1200);
         if(title.isEmpty()||text.isEmpty())return null;
-        String shortcut=null,sender=null;boolean group=true,incoming=false;long time=sbn.getPostTime();
+        String shortcut=null,sender=null;boolean group=true,incoming=false,completePlain=false;long time=sbn.getPostTime();
         if(Build.VERSION.SDK_INT>=30){
             android.os.Parcelable[] raw=x.getParcelableArray(Notification.EXTRA_MESSAGES);
             List<Notification.MessagingStyle.Message> msgs=raw==null?java.util.Collections.emptyList():Notification.MessagingStyle.Message.getMessagesFromBundleArray(raw);
@@ -73,12 +74,17 @@ public final class NotificationInboxService extends NotificationListenerService 
                 // Identity and direct/group classification must be explicit. No title-only auto reply.
                 incoming=from!=null&&self!=null&&fromId!=null&&selfId!=null&&!Objects.equals(fromId,selfId);
                 sender=fromId;shortcut=n.getShortcutId();time=last.getTimestamp();
-                if(last.getText()!=null)text=bounded(last.getText(),1200);
+                if(last.getText()!=null){
+                    String rawText=last.getText().toString().trim();text=bounded(last.getText(),1200);
+                    CharSequence rawTitle=x.getCharSequence(Notification.EXTRA_TITLE);
+                    completePlain=last.getDataMimeType()==null&&!rawText.isEmpty()&&rawText.length()<=ReplyDraftPolicy.MESSAGE_MAX
+                            &&rawTitle!=null&&rawTitle.toString().trim().length()<=180;
+                }
                 if(last.getDataMimeType()!=null)incoming=false;
             }
         }
         Notification.Action action=replyAction(n,sbn.getPackageName());
-        Entry entry=new Entry(sbn.getKey(),sbn.getPackageName(),title,text,shortcut,sender,time,group,incoming,action);
+        Entry entry=new Entry(sbn.getKey(),sbn.getPackageName(),title,text,shortcut,sender,time,group,incoming,completePlain,action);
         synchronized(LOCK){if(!new AutomationStore(this).allowedPackage(entry.pkg))return null;INBOX.remove(entry.key);INBOX.put(entry.key,entry);while(INBOX.size()>30){String first=INBOX.keySet().iterator().next();INBOX.remove(first);}}
         return entry;
     }
@@ -100,13 +106,36 @@ public final class NotificationInboxService extends NotificationListenerService 
         NotificationInboxService s; synchronized(LOCK){s=instance;}
         return s!=null&&reviewed!=null&&new AutomationStore(s).dispatchManual(reviewed.pkg,()->s.dispatch(reviewed,message));
     }
-    private boolean dispatch(Entry entry,String message){
-        if(!new AutomationStore(this).allowedPackage(entry.pkg)||!entry.canReply||message==null||message.trim().isEmpty()||message.length()>500)return false;
+    /** Re-read the current active notification before sharing or sending any AI draft. */
+    static boolean isCurrentDraft(Entry reviewed){
+        NotificationInboxService s;synchronized(LOCK){s=instance;}
+        if(s==null||reviewed==null)return false;
+        AutomationStore store=new AutomationStore(s);
+        if(!store.allowedPackage(reviewed.pkg)||store.active())return false;
+        Entry current=s.resolve(reviewed);
+        return current!=null&&ReplyDraftPolicy.matches(reviewed.draftSnapshot(),current.draftSnapshot(),System.currentTimeMillis());
+    }
+    static boolean draftReply(Entry reviewed,String message){
+        NotificationInboxService s;synchronized(LOCK){s=instance;}
+        return s!=null&&reviewed!=null&&new AutomationStore(s).dispatchManual(reviewed.pkg,()->s.dispatch(reviewed,message,true));
+    }
+    private Entry resolve(Entry entry){
+        try{
+            if(!new AutomationStore(this).allowedPackage(entry.pkg))return null;
+            StatusBarNotification[] active=getActiveNotifications(new String[]{entry.key});
+            if(active==null||active.length!=1||!entry.pkg.equals(active[0].getPackageName()))return null;
+            return save(active[0]);
+        }catch(RuntimeException ex){return null;}
+    }
+    private boolean dispatch(Entry entry,String message){return dispatch(entry,message,false);}
+    private boolean dispatch(Entry entry,String message,boolean aiDraft){
+        AutomationStore store=new AutomationStore(this);
+        if(!store.allowedPackage(entry.pkg)||!entry.canReply||message==null||message.trim().isEmpty()||message.length()>500)return false;
         // Re-resolve active notification, never use a removed or changed PendingIntent.
         try{
-            StatusBarNotification[] active=getActiveNotifications(new String[]{entry.key});
-            if(active==null||active.length!=1||!entry.pkg.equals(active[0].getPackageName()))return false;
-            Entry current=save(active[0]);if(current==null||!current.title.equals(entry.title)||current.time!=entry.time||!current.text.equals(entry.text)||!Objects.equals(current.shortcut,entry.shortcut)||!Objects.equals(current.sender,entry.sender))return false;
+            Entry current=resolve(entry);
+            if(current==null||!current.title.equals(entry.title)||current.time!=entry.time||!current.text.equals(entry.text)||!Objects.equals(current.shortcut,entry.shortcut)||!Objects.equals(current.sender,entry.sender))return false;
+            if(aiDraft&&(store.active()||!ReplyDraftPolicy.matches(entry.draftSnapshot(),current.draftSnapshot(),System.currentTimeMillis())))return false;
             Notification.Action a=current.action;if(a==null)return false;
             RemoteInput[] inputs=a.getRemoteInputs();Bundle result=new Bundle();
             for(RemoteInput input:inputs)if(input.getAllowFreeFormInput())result.putCharSequence(input.getResultKey(),message.trim());

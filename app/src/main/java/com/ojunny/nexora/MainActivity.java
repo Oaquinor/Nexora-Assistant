@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
     private EditText input; private TextView connection; private Button send;
     private final ArrayList<Message> history=new ArrayList<>();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private TextToSpeech tts; private boolean ttsReady=false,busy=false; private int screen=0,requestGeneration=0;
+    private TextToSpeech tts; private boolean ttsReady=false,busy=false,drafting=false; private int screen=0,requestGeneration=0; private volatile int draftEpoch=0;
     private static final class Message { private final String role,text; Message(String r,String t){role=r;text=t;} String role(){return role;} String text(){return text;} }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);config=new SecureConfig(this);tasks=new TaskStore(this);automations=new AutomationStore(this);routines=new RoutineStore(this);registerShortcuts();reminders=new ReminderManager(this);reminders.restore();
@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
         if(Intent.ACTION_ASSIST.equals(getIntent().getAction()))root.post(this::listen);
     }
     @Override protected void onResume(){super.onResume();if(root!=null&&(screen==2||screen==7)){show(screen);}else if(root!=null&&(screen==1||screen==3||screen==4||screen==5)){if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();}else if(automations.inboxEnabled())NotificationInboxService.refreshActive();show(screen);}}
-    @Override protected void onStop(){if(routineRun!=null&&routineRun.active()){routineRun.stop();runResult="Rutina detenida al dejar Nexora en segundo plano.";}super.onStop();}
+    @Override protected void onStop(){draftEpoch++;if(routineRun!=null&&routineRun.active()){routineRun.stop();runResult="Rutina detenida al dejar Nexora en segundo plano.";}super.onStop();}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if("com.ojunny.nexora.OPEN_ROUTINES".equals(intent.getAction())){show(7);return;}if(ReminderManager.OPEN.equals(intent.getAction())){show(2);return;}if(Intent.ACTION_ASSIST.equals(intent.getAction())){show(0);root.post(this::listen);}}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable round(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     private Button button(String label,Runnable action,boolean primary){Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(primary?BG:INK);b.setTextSize(14);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setMinHeight(dp(48));b.setPadding(dp(12),dp(10),dp(12),dp(10));b.setBackground(round(primary?TEAL:PANEL,16));b.setOnClickListener(v->action.run());return b;}
     private LinearLayout card(){LinearLayout c=column();c.setBackground(round(PANEL,22));c.setPadding(dp(18),dp(16),dp(18),dp(16));return c;}
     private void show(int target){
+        if(screen==5&&target!=5)draftEpoch++;
         if(target!=7&&routineRun!=null&&routineRun.active()){routineRun.stop();runResult="Rutina detenida al salir. Los pasos completados se conservan.";}
         screen=target;root=column();root.setBackgroundColor(BG);root.setPadding(dp(18),dp(12),dp(18),dp(8));
         root.setOnApplyWindowInsetsListener((v,i)->{
@@ -303,7 +304,7 @@ public class MainActivity extends Activity {
     private EditText field(String value,String hint,boolean password){EditText x=new EditText(this);x.setTextColor(INK);x.setHintTextColor(MUTED);x.setTextSize(15);x.setHint(hint);x.setSingleLine(true);x.setPadding(dp(12),dp(10),dp(12),dp(10));x.setBackground(round(BG,12));x.setInputType(password?InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);x.setText(value);return x;}
     private boolean notificationAccess(){try{android.app.NotificationManager n=(android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE);ComponentName component=new ComponentName(this,NotificationInboxService.class);if(Build.VERSION.SDK_INT>=27)return n.isNotificationListenerAccessGranted(component);String enabled=Settings.Secure.getString(getContentResolver(),"enabled_notification_listeners");if(enabled==null)return false;for(String id:enabled.split(":"))if(component.equals(ComponentName.unflattenFromString(id)))return true;return false;}catch(RuntimeException e){return false;}}
     private void requestInbox(){
-        new AlertDialog.Builder(this).setTitle("Acceso voluntario a notificaciones").setMessage("Android concede acceso a las notificaciones del teléfono. Nexora no leerá ninguna aplicación hasta que selecciones cuáles quieres permitir. Puedes elegir entre WhatsApp, WhatsApp Business, Gmail, Mensajes, Telegram y Signal. Los avisos se muestran en memoria, no se guardan ni se envían a la IA. Las respuestas solo ocurren cuando tú las apruebas o activas una regla temporal para una conversación compatible. Puedes revocar el acceso en cualquier momento.").setNegativeButton("Cancelar",null).setPositiveButton("Ir a permisos",(d,w)->{automations.setInboxEnabled(true);try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception e){automations.setInboxEnabled(false);notice("Abre Acceso a notificaciones en Ajustes.");}}).show();
+        new AlertDialog.Builder(this).setTitle("Acceso voluntario a notificaciones").setMessage("Android concede acceso a las notificaciones del teléfono. Nexora no leerá ninguna aplicación hasta que selecciones cuáles quieres permitir. Puedes elegir entre WhatsApp, WhatsApp Business, Gmail, Mensajes, Telegram y Signal. Los avisos se muestran en memoria y no se guardan. Solo se comparte el texto de un mensaje individual cuando apruebas expresamente generar un borrador con IA. Las respuestas solo ocurren cuando tú las apruebas o activas una regla temporal para una conversación compatible. Puedes revocar el acceso en cualquier momento.").setNegativeButton("Cancelar",null).setPositiveButton("Ir a permisos",(d,w)->{automations.setInboxEnabled(true);try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception e){automations.setInboxEnabled(false);notice("Abre Acceso a notificaciones en Ajustes.");}}).show();
     }
     private void connections(){
         ScrollView scroll=new ScrollView(this);LinearLayout content=column();scroll.addView(content);body.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
@@ -370,6 +371,7 @@ public class MainActivity extends Activity {
         ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Mensajería inteligente",27,INK,true),2,4);add(content,text("Define cómo responder y conserva el control de tus mensajes.",14,MUTED,false),0,12);
         boolean access=notificationAccess()&&automations.inboxEnabled();
+        if(drafting){LinearLayout pending=card();add(pending,text("✦  Generando borrador IA",18,INK,true),0,4);add(pending,text("Se solicitó el texto autorizado. No se enviará ninguna respuesta a WhatsApp automáticamente.",13,MUTED,false),0,5);add(pending,button("Descartar resultado",()->{draftEpoch++;notice("Se descartará el resultado. La solicitud ya autorizada puede terminar en el servidor.");},false),0,0);add(content,pending,0,8);}
         LinearLayout rule=card();add(rule,text("⚡  RESPUESTA AUTOMÁTICA",12,TEAL,true),0,5);add(rule,text(automations.active()?"En funcionamiento":"En pausa",21,INK,true),0,6);
         if(automations.active()){
             add(rule,text(automations.target()+"  •  hasta "+android.text.format.DateFormat.format("HH:mm",automations.expires()),15,TEAL,true),0,5);
@@ -384,8 +386,12 @@ public class MainActivity extends Activity {
         add(content,button("Actualizar bandeja",()->{NotificationInboxService.refreshActive();show(5);},false),2,8);
         List<NotificationInboxService.Entry> entries=NotificationInboxService.snapshot();add(content,text("AVISOS ACTIVOS  •  "+entries.size(),12,TEAL,true),4,8);
         if(entries.isEmpty())add(content,text("Cuando llegue una notificación compatible aparecerá aquí. No se lee el historial de tus conversaciones.",14,MUTED,false),3,10);
+        add(content,text("Borradores con IA: solo mensajes individuales recientes, con aprobación para compartir el texto y revisión antes de responder. "+(config.paired()?"Usa tu agente configurado.":"Vincula tu cuenta de IA para generar un borrador."),13,MUTED,false),2,8);
         for(NotificationInboxService.Entry e:entries){LinearLayout card=card();add(card,text(NotificationInboxService.appLabel(e.pkg)+"   •   "+android.text.format.DateFormat.format("HH:mm",e.time),11,TEAL,true),0,5);add(card,text(e.title,17,INK,true),0,5);add(card,text(e.text,14,MUTED,false),0,8);
             if(e.canReply)add(card,button("Responder con revisión",()->manualReply(e),false),3,5);
+            if(ReplyDraftPolicy.eligible(e.draftSnapshot(),System.currentTimeMillis())){
+                Button generate=button("✦  Generar borrador con IA",()->draftDialog(e),true);generate.setEnabled(!busy);add(card,generate,2,5);
+            }else if(e.canReply)add(card,text("Borrador IA no disponible: requiere un mensaje individual reciente y texto completo.",12,MUTED,false),0,4);
             if(e.canAutomate)add(card,button("Crear regla para esta conversación",()->ruleDialog(e),true),2,0);
             else if(ReplyPolicy.supportedApp(e.pkg))add(card,text("Automático no disponible: Android no identifica de forma inequívoca una conversación individual y su acción de respuesta.",12,MUTED,false),2,0);
             add(content,card,0,9);
@@ -399,16 +405,108 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Elegir aplicaciones").setMultiChoiceItems(labels,enabled,(d,i,v)->enabled[i]=v)
             .setNegativeButton("Cancelar",null).setPositiveButton("Guardar selección",(d,w)->{try{
                 if(!notificationAccess()||!automations.inboxEnabled()){notice("Se perdió el acceso a notificaciones.");return;}
-                Set<String> selected=new HashSet<>();for(int i=0;i<pkgs.length;i++)if(enabled[i])selected.add(pkgs[i]);automations.setPackages(selected);
+                Set<String> selected=new HashSet<>();for(int i=0;i<pkgs.length;i++)if(enabled[i])selected.add(pkgs[i]);draftEpoch++;automations.setPackages(selected);
                 NotificationInboxService.clear();NotificationInboxService.refreshActive();show(screen);
             }catch(RuntimeException ex){notice(ex.getMessage());}}).show();
     }
-    private void manualReply(NotificationInboxService.Entry e){
-        EditText answer=field("","Escribe la respuesta",false);answer.setSingleLine(false);answer.setMaxLines(4);answer.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        new AlertDialog.Builder(this).setTitle("Responder a "+e.title).setMessage(NotificationInboxService.appLabel(e.pkg)+" · el destinatario es la conversación identificada en esta notificación.").setView(answer).setNegativeButton("Cancelar",null).setPositiveButton("Revisar",(d,w)->{
-            String msg=answer.getText().toString().trim();if(msg.isEmpty()||msg.length()>500){notice("Escribe de 1 a 500 caracteres.");return;}
-            new AlertDialog.Builder(this).setTitle("Confirmar envío a "+e.title).setMessage(msg).setNegativeButton("Cancelar",null).setPositiveButton("Enviar",(dd,ww)->{boolean ok=NotificationInboxService.manualReply(e,msg);notice(ok?"Respuesta entregada a Android. Confirma envío en WhatsApp.":"La notificación cambió o Android rechazó la respuesta.");show(5);}).show();
-        }).show();
+    private String draftGate(NotificationInboxService.Entry e,int epoch,String stamp){
+        if(screen!=5||draftEpoch!=epoch||isFinishing()||isDestroyed())return "Se canceló la revisión. Abre nuevamente el mensaje.";
+        if(!config.paired())return "Vincula tu cuenta de IA primero.";
+        if(!ReplyDraftPolicy.sameSession(stamp,config.sessionStamp()))return "La sesión cambió. Se descartó el borrador.";
+        if(!notificationAccess()||!automations.allowedPackage(e.pkg)||!NotificationInboxService.connected())return "El acceso a esta aplicación fue revocado.";
+        if(automations.active())return "Detén tu regla automática antes de generar o enviar un borrador IA.";
+        if(!NotificationInboxService.isCurrentDraft(e))return "El mensaje cambió, desapareció o ya no es reciente. Actualiza la bandeja.";
+        return null;
+    }
+    private void draftDialog(NotificationInboxService.Entry e){
+        if(busy){notice("Espera a que termine la solicitud actual.");return;}
+        if(!config.paired()){
+            new AlertDialog.Builder(this).setTitle("Vincula tu cuenta de IA").setMessage("Los borradores personalizados requieren un servicio Nexora autorizado. Puedes responder manualmente sin vincular una cuenta.").setNegativeButton("Cancelar",null).setPositiveButton("Ir a conexiones",(d,w)->show(3)).show();return;
+        }
+        final int epoch=++draftEpoch;final String stamp=config.sessionStamp();String blocked=draftGate(e,epoch,stamp);if(blocked!=null){notice(blocked);return;}
+        LinearLayout panel=column();panel.setPadding(dp(20),dp(8),dp(20),dp(10));
+        add(panel,text(NotificationInboxService.appLabel(e.pkg)+" · "+e.title,16,INK,true),0,5);
+        add(panel,text("Mensaje seleccionado",12,TEAL,true),0,3);add(panel,text(e.text,15,INK,false),0,9);
+        add(panel,text("Tono opcional (máx. 200)",13,MUTED,true),0,4);EditText style=field("","Ej. Cordial y breve",false);style.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);style.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(ReplyDraftPolicy.STYLE_MAX)});add(panel,style,0,8);
+        add(panel,text("Contexto opcional (máx. 1000)",13,MUTED,true),0,4);EditText context=field("","Ej. Estaré disponible por la tarde",false);context.setSingleLine(false);context.setMaxLines(4);context.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|InputType.TYPE_TEXT_FLAG_MULTI_LINE);context.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(ReplyDraftPolicy.CONTEXT_MAX)});add(panel,context,0,7);
+        add(panel,text("No se compartirá el nombre del contacto, su identificador ni su historial. El contexto que escribas también se compartirá.",12,MUTED,false),0,4);
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Preparar borrador con IA").setView(scroll).setNegativeButton("Cancelar",null).setPositiveButton("Revisar datos",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String reason=draftGate(e,epoch,stamp);if(reason!=null){notice(reason);dialog.dismiss();return;}
+            try{
+                ReplyDraftPolicy.Request request=new ReplyDraftPolicy.Request(config.requestedModel(),e.text,style.getText().toString(),context.getText().toString());
+                final String origin=config.origin();dialog.dismiss();confirmDraftShare(e,epoch,stamp,origin,request);
+            }catch(IllegalArgumentException ex){notice(ex.getMessage());}
+        }));dialog.show();
+    }
+    private void confirmDraftShare(NotificationInboxService.Entry e,int epoch,String stamp,String origin,ReplyDraftPolicy.Request request){
+        LinearLayout panel=column();panel.setPadding(dp(20),dp(8),dp(20),dp(10));
+        add(panel,text("Compartir únicamente estos datos con tu proveedor de IA mediante Nexora:",14,INK,true),0,8);
+        add(panel,text("AGENTE SOLICITADO",11,TEAL,true),0,3);add(panel,text(request.model().equals("auto")?"Modo automático":request.model(),13,INK,false),0,8);
+        add(panel,text("TEXTO DEL MENSAJE",11,TEAL,true),0,3);add(panel,text(request.message(),15,INK,false),0,8);
+        add(panel,text("TONO",11,TEAL,true),0,3);add(panel,text(request.style().isEmpty()?"(Sin tono adicional)":request.style(),14,INK,false),0,8);
+        add(panel,text("CONTEXTO",11,TEAL,true),0,3);add(panel,text(request.context().isEmpty()?"(Sin contexto adicional)":request.context(),14,INK,false),0,8);
+        add(panel,text("Servicio: "+origin+"\nPuede usar la cuota de tu proveedor. Nunca envía el mensaje por ti sin tu confirmación posterior.",12,MUTED,false),0,4);
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        new AlertDialog.Builder(this).setTitle("Autorizar generación IA").setView(scroll).setNegativeButton("Cancelar",null).setPositiveButton("Compartir y generar",(d,w)->generateDraft(e,epoch,stamp,origin,request)).show();
+    }
+    private void generateDraft(NotificationInboxService.Entry e,int epoch,String stamp,String origin,ReplyDraftPolicy.Request request){
+        String blocked=draftGate(e,epoch,stamp);if(blocked!=null){notice(blocked);return;}
+        if(busy||!origin.equals(config.origin())||!request.model().equals(config.requestedModel())){notice("La sesión o selección cambió. Revisa de nuevo.");return;}
+        busy=true;drafting=true;show(5);
+        worker.submit(()->{
+            ReplyDraftPolicy.Result result=null;String failure=null;
+            try{
+                if(epoch!=draftEpoch||!config.paired()||!ReplyDraftPolicy.sameSession(stamp,config.sessionStamp())||!origin.equals(config.origin())||!request.model().equals(config.requestedModel())||!notificationAccess()||!NotificationInboxService.isCurrentDraft(e))throw new java.io.IOException("La revisión dejó de estar vigente.");
+                String token=config.token();
+                // Do not retry, substitute a provider, or send any notification metadata.
+                if(epoch!=draftEpoch||!ReplyDraftPolicy.sameSession(stamp,config.sessionStamp())||!notificationAccess()||!NotificationInboxService.isCurrentDraft(e))throw new java.io.IOException("La revisión dejó de estar vigente.");
+                ReplyDraftPolicy.Result received=GatewayClient.replyDraft(origin,token,request);
+                // An authorized request may have started just before a remote revoke. Recheck
+                // the SAME bearer with the bridge after the model responds; never route to another account.
+                if(epoch!=draftEpoch||!ReplyDraftPolicy.sameSession(stamp,config.sessionStamp())||!notificationAccess()||!NotificationInboxService.isCurrentDraft(e))throw new java.io.IOException("La revisión dejó de estar vigente.");
+                if(!GatewayClient.health(origin,token).optBoolean("ready"))throw new java.io.IOException("La sesión ya no pudo verificarse.");
+                if(epoch!=draftEpoch||!ReplyDraftPolicy.sameSession(stamp,config.sessionStamp())||!notificationAccess()||!NotificationInboxService.isCurrentDraft(e))throw new java.io.IOException("La revisión dejó de estar vigente.");
+                result=received;
+            }catch(Exception ex){failure=draftError(ex);}
+            final ReplyDraftPolicy.Result completed=result;final String error=failure;
+            runOnUiThread(()->{
+                if(isDestroyed())return;busy=false;drafting=false;
+                if(screen!=5||epoch!=draftEpoch){show(screen);return;}
+                show(5);String reason=draftGate(e,epoch,stamp);
+                if(reason!=null){notice(reason);return;}
+                if(!origin.equals(config.origin())||!request.model().equals(config.requestedModel())){notice("La sesión o selección cambió. Se descartó el borrador.");return;}
+                if(completed==null){new AlertDialog.Builder(this).setTitle("No se generó un borrador").setMessage(error+"\nNo se envió ninguna respuesta a WhatsApp.").setPositiveButton("Entendido",null).show();return;}
+                if(completed.needsReview()){new AlertDialog.Builder(this).setTitle("Revisión necesaria").setMessage("El agente no ofreció una respuesta segura. No se inventó ningún texto ni se envió nada. Puedes responder manualmente.").setPositiveButton("Entendido",null).show();return;}
+                replyEditor(e,completed.draft(),completed.selected(),epoch,stamp);
+            });
+        });
+    }
+    private String draftError(Exception ex){
+        if(ex instanceof java.net.SocketTimeoutException)return "El servicio tardó demasiado. No se reintentó automáticamente.";
+        String message=ex.getMessage();
+        if(ex instanceof java.io.IOException&&message!=null&&(message.equals("La revisión dejó de estar vigente.")||message.equals("La sesión ya no pudo verificarse.")||message.equals("Tu servicio o agente aún no autoriza borradores con IA.")||message.equals("Acceso vencido o invitación no válida.")||message.equals("Demasiados intentos. Espera un momento.")||message.equals("El servicio devolvió un borrador no válido.")||message.equals("Respuesta demasiado grande.")||message.matches("No se pudo completar la conexión \\(\\d{3}\\)\\.")))return message;
+        return "No se pudo generar un borrador seguro. Comprueba tu conexión y permisos.";
+    }
+    private void manualReply(NotificationInboxService.Entry e){replyEditor(e,"","",-1,"");}
+    private void replyEditor(NotificationInboxService.Entry e,String initial,String selected,int epoch,String stamp){
+        boolean ai=epoch>=0;if(ai){String blocked=draftGate(e,epoch,stamp);if(blocked!=null){notice(blocked);return;}}
+        EditText answer=field(initial,"Escribe la respuesta",false);answer.setSingleLine(false);answer.setMaxLines(5);answer.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(ai?"Revisar borrador IA":"Responder a "+e.title)
+            .setMessage(NotificationInboxService.appLabel(e.pkg)+" · "+e.title+(ai?"\nAgente: "+selected+"\nEdita el texto sugerido (máximo 500 caracteres para enviar). Todavía no se ha enviado nada.":" · el destinatario es la conversación identificada en esta notificación."))
+            .setView(answer).setNegativeButton("Cancelar",null).setPositiveButton("Revisar",null).create();
+        editor.setOnShowListener(d->editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(ai){String blocked=draftGate(e,epoch,stamp);if(blocked!=null){notice(blocked);editor.dismiss();return;}}
+            final String msg;try{msg=ReplyDraftPolicy.approvedText(answer.getText().toString());}catch(IllegalArgumentException ex){answer.setError(ex.getMessage());return;}
+            new AlertDialog.Builder(this).setTitle("Confirmar envío a "+e.title).setMessage(NotificationInboxService.appLabel(e.pkg)+" · "+android.text.format.DateFormat.format("HH:mm",e.time)+"\n\n"+msg)
+                .setNegativeButton("Seguir editando",null).setPositiveButton("Enviar",(dd,ww)->{
+                    if(ai){String blocked=draftGate(e,epoch,stamp);if(blocked!=null){notice(blocked);editor.dismiss();return;}}
+                    boolean ok=ai?NotificationInboxService.draftReply(e,msg):NotificationInboxService.manualReply(e,msg);
+                    if(ai)draftEpoch++;editor.dismiss();
+                    notice(ok?"Respuesta entregada a Android. Confirma envío en WhatsApp.":"La notificación cambió o Android rechazó la respuesta.");show(5);
+                }).show();
+        }));editor.show();
     }
     private void ruleDialog(NotificationInboxService.Entry e){
         if(!e.canAutomate){notice("Esta conversación no admite regla automática.");return;}
@@ -438,9 +536,9 @@ public class MainActivity extends Activity {
         add(content,account,0,10);add(content,button("Modelos y modo automático",this::openModels,false),0,10);
         LinearLayout c=card();add(c,text("Personalización",18,INK,true),0,6);EditText name=field(config.name(),"Nombre del asistente",false);name.setInputType(InputType.TYPE_CLASS_TEXT);add(c,text("¿Cómo quieres llamarme?",13,MUTED,false),0,5);add(c,name,0,8);
         Switch voice=new Switch(this);voice.setText("Leer respuestas en voz alta");voice.setTextColor(INK);voice.setChecked(config.speak());add(c,voice,0,8);add(c,button("Guardar preferencias",()->{config.saveProfile(name.getText().toString(),voice.isChecked());notice("Preferencias guardadas.");show(4);},true),4,0);add(content,c,0,10);
-        LinearLayout privacy=card();add(privacy,text("Permisos y privacidad",18,INK,true),0,6);add(privacy,text("Las tareas se guardan en el teléfono. Solo las aplicaciones que habilites pueden aportar notificaciones; no se comparten con IA. Solo una regla de respuesta explícita puede actuar en segundo plano. No escuchamos en segundo plano.",14,MUTED,false),0,8);
+        LinearLayout privacy=card();add(privacy,text("Permisos y privacidad",18,INK,true),0,6);add(privacy,text("Las tareas se guardan en el teléfono. Solo las aplicaciones que habilites pueden aportar notificaciones. Únicamente se comparte un mensaje cuando apruebas expresamente generar un borrador IA. Solo una regla temporal de texto fijo puede actuar en segundo plano. No escuchamos en segundo plano.",14,MUTED,false),0,8);
         add(privacy,button("Asistente digital de Android",()->{try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception e){notice("Busca Asistente digital en Ajustes.");}},false),3,0);add(content,privacy,0,10);
-        add(content,text("Nexora Assistant  •  0.6 Preview\nLa vinculación de IA requiere un servicio administrado activo. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
+        add(content,text("Nexora Assistant  •  0.7 Preview\nLa vinculación de IA requiere un servicio administrado activo. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
     }
     private void pairDialog(){
         EditText invite=field("","Código de invitación Nexora",true);
@@ -467,7 +565,7 @@ public class MainActivity extends Activity {
         busy=true;final int generation=++requestGeneration;worker.submit(()->{try{GatewayClient.revoke(config.origin(),config.token());runOnUiThread(()->{if(!isDestroyed()&&generation==requestGeneration)clearSession();});}
         catch(Exception e){runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;busy=false;new AlertDialog.Builder(this).setTitle("No se pudo revocar en el servidor").setMessage("Puedes borrar la sesión local, pero el acceso del servidor puede seguir vigente hasta que expire.").setNegativeButton("Cancelar",null).setPositiveButton("Borrar localmente",(x,y)->clearSession()).show();});}});
     }).show();}
-    private void clearSession(){requestGeneration++;busy=false;sessionVerified=false;config.disconnect();modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;history.clear();if(tts!=null)tts.stop();show(4);}
+    private void clearSession(){requestGeneration++;draftEpoch++;busy=false;sessionVerified=false;config.disconnect();modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;history.clear();if(tts!=null)tts.stop();show(4);}
     private void notice(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     @Override protected void onDestroy(){requestGeneration++;worker.shutdownNow();if(tts!=null)tts.shutdown();super.onDestroy();}
 }

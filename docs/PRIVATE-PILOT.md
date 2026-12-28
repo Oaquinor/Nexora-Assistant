@@ -20,3 +20,20 @@ Un único piloto, en una VM Linux o entorno WSL dedicado bajo usuario aislado qu
 Revocar sesión Nexora desde el cliente o el almacén de sesiones administrado, detener únicamente los procesos del piloto, retirar sólo la ruta HTTPS específica si se creó, verificar los puertos y conservar estado privado conforme a una decisión de retención. No tocar servicios existentes. No confundir cierre del móvil con revocación del proveedor; el propietario puede revocar el acceso oficial de OpenClaw.
 
 Fuentes oficiales: [Gateway HTTP](https://docs.openclaw.ai/gateway/openai-http-api), [múltiples gateways](https://docs.openclaw.ai/gateway/multiple-gateways), [autenticación OpenAI](https://docs.openclaw.ai/providers/openai/authentication), [política de herramientas](https://docs.openclaw.ai/gateway/config-tools/tool-policy), [HTTPS privado](https://docs.openclaw.ai/gateway/stable-https-url).
+
+## Borradores dinámicos de WhatsApp (0.7, piloto privado)
+
+La opción IA de un mensaje seleccionado no es la regla de autorrespuesta por plantilla. Nexora envía solamente el texto seleccionado y, opcionalmente, tono y contexto escritos por el usuario tras mostrar lo que saldrá del dispositivo. No se envían identificadores del contacto, claves de notificación, historial, ni otros mensajes automáticamente. El borrador se muestra para revisión y posible edición; nunca se envía desde el Gateway.
+
+El endpoint `POST /v1/replies/draft` está **desactivado por defecto** incluso para una sesión móvil válida. Antes de habilitarlo, el operador debe verificar agentes de texto sin herramientas nativas ni canales de salida, aislamiento de SO/VM, y retención/privacidad de OpenClaw y del proveedor de IA. El operador configura `NEXORA_REPLY_AGENTS` como JSON con una lista de IDs ya presentes en el catálogo aprobado. Ejemplo ficticio: `["openclaw/redaccion"]`. La selección manual fuera de esta lista devuelve 403; automática escoge sólo dentro de la lista. No hay fallback de pago ni segundo intento.
+
+El servidor no registra el cuerpo de solicitudes; eso **no garantiza ausencia de almacenamiento** en OpenClaw o en el proveedor. La solicitud no lleva identificador de conversación ni de usuario para que el Gateway inicie una sesión independiente. Ajustar retención y comprobar aislamiento antes de compartir mensajes reales. La respuesta sólo contiene borrador de texto, el agente seleccionado y un indicador de abstención; se rechazan objetos extra, acciones de herramientas, respuestas vacías o truncadas. No confiar en el modelo para verificar hechos ni decisiones: siempre revisar.
+
+Prueba de aceptación con personas y dispositivos reales, solamente después de la autorización de cuenta y del remitente de prueba:
+1. Android 11+ y conversación WhatsApp o WhatsApp Business individual con metadatos compatibles y acción Responder elegible.
+2. Verificar selección de notificación, permiso vigente, autorización individual de compartir texto/contexto, generación y edición del borrador sin envío.
+3. Cancelar una respuesta y comprobar que no sale ningún mensaje. Repetir con otro mensaje, confirmar voluntariamente envío y comprobar recepción exacta por el remitente de prueba.
+4. Cambiar/revocar la notificación o el permiso mientras se genera un borrador; debe bloquear el envío obsoleto. Nunca eludir autenticación de pantalla.
+5. Validar contenido y estilo del modelo real (no inventa compromisos, se abstiene de decisiones desconocidas). No confundir éxito HTTP con calidad lingüística ni entrega WhatsApp.
+
+El modo dinámico automático sin aprobación humana no forma parte de esta versión. Las reglas locales por plantilla existentes son independientes y sólo aplican dentro de su ámbito previamente autorizado.

@@ -53,3 +53,9 @@ Tras crear dos agentes de prueba `openclaw/fast` y `openclaw/advanced` con dos I
 - Automático, saludo breve → `openclaw/fast` → `echo-fast`: PASS.
 - Automático, análisis de arquitectura ficticia → `openclaw/advanced` → `echo-advanced`: PASS.
 También se rechazó un ID de agente no autorizado, se revocó la sesión, y se verificó cierre de ambos puertos. No prueba elegibilidad de planes ni modelos de pago; los nombres de fixture no son modelos comerciales.
+
+## Tercer ensayo: borradores contextualizados (0.7)
+
+Sobre una instalación aislada nueva del mismo paquete npm oficial 2026.12.22, se ejecutó una prueba HTTP del endpoint `/v1/replies/draft` contra el **Gateway real** y un proveedor sintético local. La configuración fue validada por la CLI. El puente recibió tres solicitudes distintas, sin IDs de contactos, con un agente permitido. El Gateway transmitió la instrucción fija de borrador, el contenido de prueba y un límite de 800 tokens de completado; el fixture observó cero herramientas en las tres peticiones. Se obtuvieron HTTP 200 para los dos borradores diferenciados (reunión y saludo) y para la abstención solicitada (petición ficticia de contraseña). El acceso anónimo fue rechazado con 401, el agente no permitido con 403. Exactamente tres solicitudes al proveedor sintético. Ambos procesos y puertos loopback cerrados al terminar.
+
+**No se probó la conducta de un modelo de IA:** el fixture devolvió resultados de prueba deterministas; no prueba que un modelo real comprenda el tono o se abstenga correctamente. Tampoco se enviaron mensajes ni se accedió a cuentas, datos de WhatsApp o credenciales reales. La prueba de conducta y consentimiento del dispositivo sigue siendo un requisito del piloto. El puente rechaza por defecto borradores hasta que el operador habilite los agentes específicos de texto, tras validar aislamiento y políticas reales. La instrucción de borrador no es sustituto del aislamiento de herramientas.

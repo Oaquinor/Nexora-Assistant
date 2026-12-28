@@ -83,6 +83,7 @@ jobs:
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = '1'
           adb shell input keyevent 82
           adb install smoke-apk/app-debug.apk
+          bash scripts/build-qa-notification.sh
           python3 scripts/smoke_android.py
       - uses: actions/upload-artifact@v4
         if: always()

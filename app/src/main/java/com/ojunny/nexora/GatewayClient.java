@@ -20,7 +20,7 @@ final class GatewayClient {
         HttpURLConnection c=(HttpURLConnection)Endpoint.parse(origin).resolve(path).toURL().openConnection();
         try{
             c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(12000); c.setReadTimeout(12000);
+            c.setConnectTimeout(12000); c.setReadTimeout(path.equals("/v1/replies/draft")?90000:12000);
             c.setRequestProperty("Accept","application/json");
             if(token!=null)c.setRequestProperty("Authorization","Bearer "+token);
             if(payload!=null){
@@ -29,6 +29,7 @@ final class GatewayClient {
                 try(OutputStream out=c.getOutputStream()){out.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
             }
             int status=c.getResponseCode();
+            if(status==403&&path.equals("/v1/replies/draft"))throw new IOException("Tu servicio o agente aún no autoriza borradores con IA.");
             if(status==401||status==403||status==410)throw new IOException("Acceso vencido o invitación no válida.");
             if(status==429)throw new IOException("Demasiados intentos. Espera un momento.");
             if(status<200||status>=300)throw new IOException("No se pudo completar la conexión ("+status+").");
@@ -38,6 +39,15 @@ final class GatewayClient {
                 return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
             }
         }finally{c.disconnect();}
+    }
+    static ReplyDraftPolicy.Result replyDraft(String origin,String token,ReplyDraftPolicy.Request input)throws Exception{
+        if(token==null||token.isEmpty())throw new IOException("Vincula tu cuenta de IA primero.");
+        JSONObject payload=new JSONObject().put("model",input.model()).put("message",input.message()).put("style",input.style()).put("context",input.context());
+        JSONObject response=request(origin,"/v1/replies/draft",token,payload);
+        Object review=response.opt("needs_review");Object raw=response.opt("draft");JSONObject selected=response.optJSONObject("selected");
+        if(!(review instanceof Boolean)||selected==null||raw==null||(!(raw instanceof String)&&raw!=JSONObject.NULL))throw new IOException("El servicio devolvió un borrador no válido.");
+        try{return new ReplyDraftPolicy.Result(raw==JSONObject.NULL?null:(String)raw,selected.optString("label",""),(Boolean)review);}
+        catch(IllegalArgumentException ex){throw new IOException("El servicio devolvió un borrador no válido.");}
     }
     static final class ChatResult {final String text,selected;ChatResult(String t,String s){text=t;selected=s;}}
     static ChatResult chat(String origin,String token,String model,JSONArray messages)throws Exception{

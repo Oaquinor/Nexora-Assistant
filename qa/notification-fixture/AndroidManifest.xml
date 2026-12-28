@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.whatsapp">
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- SYNTHETIC TEST FIXTURE ONLY. Not WhatsApp; never distributed or installed on a personal device. -->
+  <application android:label="Nexora QA notification fixture" android:allowBackup="false" android:debuggable="true" android:usesCleartextTraffic="false">
+    <activity android:name="com.ojunny.nexora.qa.FixtureActivity" android:exported="true">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <receiver android:name="com.ojunny.nexora.qa.ReplyReceiver" android:exported="false"/>
+  </application>
+</manifest>

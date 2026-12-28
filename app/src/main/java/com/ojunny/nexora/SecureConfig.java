@@ -27,6 +27,12 @@ final class SecureConfig {
     String origin(){return prefs.getString("origin","");}
     boolean paired(){return !origin().isEmpty()&&prefs.contains("token");}
     boolean managed(){return prefs.getBoolean("managed",false);}
+    /** Local-only identity of the saved encrypted credential; never a bearer token or network field. */
+    String sessionStamp(){
+        if(!paired())return "";
+        try{byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(prefs.getString("token","").getBytes(StandardCharsets.UTF_8));return Base64.encodeToString(digest,Base64.NO_WRAP);}
+        catch(java.security.NoSuchAlgorithmException ex){return "";}
+    }
     void saveProfile(String name,boolean speak){prefs.edit().putString("name",name.trim().isEmpty()?"Nexora":name.trim().substring(0,Math.min(name.trim().length(),32))).putBoolean("speak",speak).apply();}
     void markManaged(){prefs.edit().putBoolean("managed",true).apply();}
     String model(){return prefs.getString("model","openclaw/default");}

@@ -12,6 +12,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from session_store import SessionStore
 from model_catalog import Catalog
+from reply_drafts import MAX_REPLY_REQUEST, normalize_draft_request, gateway_draft_request, parse_draft_response
 
 MAX_REQUEST = 256 * 1024
 MAX_RESPONSE = 512 * 1024
@@ -23,7 +24,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 class Config:
-    def __init__(self, gateway, gateway_token, mobile_token, model="openclaw/default", sessions=None, catalog=None):
+    def __init__(self, gateway, gateway_token, mobile_token, model="openclaw/default", sessions=None, catalog=None, reply_agents=None):
         u = urllib.parse.urlsplit(gateway)
         if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or u.query or u.fragment or u.path not in ("", "/"):
             raise ValueError("Invalid OpenClaw gateway origin")
@@ -39,6 +40,16 @@ class Config:
         self.model = model
         self.sessions = sessions
         self.catalog = Catalog(model,catalog)
+        # Off by default. Only agents explicitly verified text-only in a
+        # dedicated isolated gateway may receive selected notification text.
+        self.reply_catalog = None
+        if reply_agents is not None:
+            if (not isinstance(reply_agents,list) or not 1 <= len(reply_agents) <= 12
+                or any(not isinstance(a,str) or a not in self.catalog.entries for a in reply_agents)
+                or len(set(reply_agents)) != len(reply_agents)):
+                raise ValueError("Configure only approved text-only reply agents")
+            default = model if model in reply_agents else reply_agents[0]
+            self.reply_catalog = Catalog(default,[self.catalog.entries[a] for a in reply_agents])
 
 def normalize(payload, model):
     if not isinstance(payload, dict) or payload.get("stream", False) is not False:
@@ -141,10 +152,13 @@ def create_server(config, address=("127.0.0.1", 8788)):
                     return self.send_json(403,{"error":"not a managed session"})
                 config.sessions.revoke(token)
                 return self.send_json(200,{"revoked":True})
-            if self.path != "/v1/chat/completions":
+            if self.path not in ("/v1/chat/completions", "/v1/replies/draft"):
                 return self.send_json(404, {"error":"not found"})
             if not self.authorized():
                 return self.send_json(401, {"error":"unauthorized"})
+            draft = self.path == "/v1/replies/draft"
+            if draft and config.reply_catalog is None:
+                return self.send_json(403, {"error":"reply drafting not enabled"})
             if not limiter.take():
                 return self.send_json(429, {"error":"rate limited"})
             if not active.acquire(blocking=False):
@@ -152,15 +166,25 @@ def create_server(config, address=("127.0.0.1", 8788)):
             try:
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
-                    if not 1 <= length <= MAX_REQUEST:
+                    if not 1 <= length <= (MAX_REPLY_REQUEST if draft else MAX_REQUEST):
                         return self.send_json(413, {"error":"request size"})
                     raw=json.loads(self.rfile.read(length))
                     if not isinstance(raw,dict) or not isinstance(raw.get("model"),str):
                         raise ValueError("invalid model")
                     # Validate contents before evaluating routing; never trust client-specified endpoints/tools.
-                    payload=normalize(raw,raw["model"])
-                    selected=config.catalog.route(raw["model"],payload["messages"])
-                    payload["model"]=selected["id"]
+                    if draft:
+                        clean = normalize_draft_request(raw)
+                        try:
+                            selected = config.reply_catalog.route(clean["model"], [
+                                {"role": "user", "content": clean["message"] + "\n" + clean["context"]}
+                            ])
+                        except ValueError:
+                            return self.send_json(403, {"error":"agent not enabled for reply drafting"})
+                        payload = gateway_draft_request(clean, selected)
+                    else:
+                        payload=normalize(raw,raw["model"])
+                        selected=config.catalog.route(raw["model"],payload["messages"])
+                        payload["model"]=selected["id"]
                 except (ValueError, UnicodeError):
                     return self.send_json(400, {"error":"invalid or unauthorized chat request"})
                 req = urllib.request.Request(config.gateway + "/v1/chat/completions",
@@ -173,6 +197,10 @@ def create_server(config, address=("127.0.0.1", 8788)):
                         if len(raw)>MAX_RESPONSE:
                             return self.send_json(502, {"error":"upstream response too large"})
                         upstream = json.loads(raw)
+                        if draft:
+                            result = parse_draft_response(upstream)
+                            result["selected"] = selected
+                            return self.send_json(200, result)
                         content = upstream["choices"][0]["message"]["content"]
                         if not isinstance(content, str) or not content.strip():
                             raise ValueError("empty response")
@@ -192,7 +220,8 @@ if __name__ == "__main__":
                               int(os.environ.get("NEXORA_INVITE_TTL","600")))
     cfg = Config(os.environ.get("OPENCLAW_ORIGIN", "http://127.0.0.1:18789"), os.environ["OPENCLAW_GATEWAY_TOKEN"],
                  os.environ.get("NEXORA_MOBILE_TOKEN",""), os.environ.get("NEXORA_AGENT", "openclaw/default"), sessions,
-                 json.loads(os.environ["NEXORA_MODEL_CATALOG"]) if os.environ.get("NEXORA_MODEL_CATALOG") else None)
+                 json.loads(os.environ["NEXORA_MODEL_CATALOG"]) if os.environ.get("NEXORA_MODEL_CATALOG") else None,
+                 json.loads(os.environ["NEXORA_REPLY_AGENTS"]) if os.environ.get("NEXORA_REPLY_AGENTS") else None)
     port = int(os.environ.get("NEXORA_PORT", "8788"))
     print(f"Nexora Bridge listening on loopback:{port}; agent {cfg.model}. Put it behind trusted HTTPS.")
     create_server(cfg, ("127.0.0.1", port)).serve_forever()
