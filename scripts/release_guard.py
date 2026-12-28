@@ -23,10 +23,10 @@ def manifest_gate(badging: str) -> dict:
         raise ValueError("Release app label must match Nexora Assistant")
     if re.search(r"^application-debuggable(?:\s|$)", badging, re.M):
         raise ValueError("Release cannot be debuggable")
-    sdk = re.search(r"^sdkVersion:'(\d+)'$", badging, re.M)
+    sdk = re.search(r"^(?:minSdkVersion|sdkVersion):'(\d+)'$", badging, re.M)
     target = re.search(r"^targetSdkVersion:'(\d+)'$", badging, re.M)
     if not sdk or int(sdk.group(1)) != 26 or not target or int(target.group(1)) < 35:
-        raise ValueError("Unexpected minimum or target SDK")
+        raise ValueError(f"Unexpected minimum or target SDK: min={sdk.group(1) if sdk else None}, target={target.group(1) if target else None}")
     return {"package": pkg.group(1), "versionCode": int(pkg.group(2)),
             "versionName": pkg.group(3), "label": label.group(1),
             "minSdk": int(sdk.group(1)), "targetSdk": int(target.group(1))}

@@ -1,5 +1,5 @@
 """Exact APK conversation local actions, privacy, restart and retry. Synthetic AVD only."""
-import os,time
+import os,time,re,json,xml.etree.ElementTree as ET
 import smoke_android as ui
 P=ui.P
 def say(text):
@@ -8,6 +8,43 @@ def say(text):
     ui.choose("Enviar mensaje");ui.hide_ime()
 def clear_current():
     ui.choose("＋  Nueva conversación");ui.choose("Borrar y continuar");ui.contains("Hola, soy")
+def choose_permission(action):
+    target="permission_"+action+"_button"
+    for _ in range(8):
+        for n in ui.dump().iter("node"):
+            if n.get("resource-id","").endswith("/"+target):
+                x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
+                ui.adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2));time.sleep(.6);return
+        time.sleep(.5)
+    ui.shot("failure-notification-permission")
+    raise AssertionError("Android permission button not found: "+target)
+def notification_permission(granted):
+    info=ui.adb("shell","dumpsys","package",P).decode(errors="replace")
+    expected="true" if granted else "false"
+    assert re.search(r"android\.permission\.POST_NOTIFICATIONS:\s+granted="+expected+r"\b",info),"Unexpected Android POST_NOTIFICATIONS state"
+def prefs(file):
+    root=ET.fromstring(ui.adb("shell","run-as",P,"cat","shared_prefs/"+file+".xml"))
+    return {n.get("name"):n.get("value") if "value" in n.attrib else n.text for n in root}
+def tasks():
+    return json.loads(prefs("personal_tasks").get("tasks","[]"))
+def reminder_id(title):
+    matches=[t for t in tasks() if t["title"]==title and not t["done"]]
+    assert len(matches)==1,"Expected one exact open task "+title
+    return matches[0]["id"]
+def reminder_due(id):
+    reminder=prefs("task_reminders")
+    assert reminder["state_"+id]=="scheduled"
+    assert reminder["kind_"+id]=="first"
+    due=int(reminder["due_"+id]);assert due>int(time.time()*1000)
+    return due
+def assert_alarm_registered():
+    # The isolated app has only one reminder; verify Android AlarmManager has the real broadcast.
+    info=ui.adb("shell","dumpsys","alarm").decode(errors="replace")
+    action="com.ojunny.nexora.TASK_REMINDER"
+    # Android may report the tag and PendingIntent package on adjacent lines.
+    for match in re.finditer(re.escape(action),info):
+        if P in info[max(0,match.start()-700):match.end()+700]:return
+    raise AssertionError("No Nexora reminder AlarmManager registration")
 def main():
     assert os.environ.get("CI")=="true" and os.environ.get("GITHUB_ACTIONS")=="true"
     assert ui.adb("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
@@ -30,9 +67,22 @@ def main():
         time.sleep(1)
     else:raise AssertionError("Local Android action did not open settings")
     ui.adb("shell","input","keyevent","4");time.sleep(1);ui.contains_scroll("Acción entregada a Android");ui.shot("conversation-06-android-action")
+    # This job has a fresh AVD; explicitly test Android's real denial and authorization.
+    notification_permission(False)
+    say("recuerdame en 15 minutos QA denied reminder");ui.contains_scroll("Confirmación requerida");ui.choose("Confirmar acción",scroll=True)
+    choose_permission("deny");notification_permission(False)
+    ui.contains_scroll("Permiso de notificaciones denegado. No se creó el recordatorio.")
+    assert not any(t["title"]=="QA denied reminder" for t in tasks()),"Denied permission created a task"
+    ui.shot("conversation-07a-reminder-denied")
     say("recuerdame en 15 minutos QA reminder");ui.contains_scroll("Confirmación requerida");ui.contains_scroll("QA reminder");ui.choose("Confirmar acción",scroll=True)
+    choose_permission("allow");notification_permission(True)
     ui.contains_scroll("Recordatorio programado para");ui.shot("conversation-07-reminder")
+    id=reminder_id("QA reminder");due=reminder_due(id);assert_alarm_registered()
     ui.choose("Mi día");ui.contains_scroll("QA reminder");ui.contains_scroll("Aviso previsto");ui.shot("conversation-08-task-reminder")
+    ui.adb("shell","am","force-stop",P);ui.launch();notification_permission(True)
+    ui.choose("Mi día");ui.contains_scroll("QA reminder");ui.contains_scroll("Aviso previsto")
+    assert reminder_id("QA reminder")==id and reminder_due(id)==due,"Restored reminder changed identity or deadline"
+    assert_alarm_registered();ui.shot("conversation-08b-reminder-restored")
     ui.choose("Inicio");say("pregunta de prueba sin cuenta");ui.contains_scroll("Necesitas conectar ChatGPT");ui.contains_scroll("Conectar para conversar");ui.shot("conversation-09-error-no-account")
     ui.choose("Abrir perfil");ui.contains_scroll("Guardar conversación cifrada");ui.choose("Guardar conversación cifrada",scroll=True)
     ui.choose("Inicio");ui.contains("Hola, soy");ui.contains("Historial no guardado");ui.shot("conversation-10-no-history")
@@ -41,5 +91,5 @@ def main():
     say("agrega tarea QA ephemeral");ui.contains_scroll("Tarea añadida a Mi día")
     ui.adb("shell","am","force-stop",P);ui.launch();ui.choose("Inicio");ui.contains("Hola, soy");ui.contains("Historial no guardado")
     ui.choose("Mi día");ui.contains_scroll("QA ephemeral") # task remains while private chat is forgotten
-    print("PASS: exact APK conversation assistant, encrypted local history persisted, explicit cancel, actual Android settings handoff, chat reminder scheduled, no-account AI error, history opt-out and task independence")
+    print("PASS: exact APK conversation assistant, encrypted local history persisted, explicit cancel, actual Android settings handoff, real permission denied then granted, chat reminder persisted and restored to Android AlarmManager, no-account AI error, history opt-out and task independence")
 if __name__=="__main__":main()
