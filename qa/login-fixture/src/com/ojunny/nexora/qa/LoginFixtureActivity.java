@@ -10,8 +10,8 @@ import java.nio.charset.StandardCharsets;
 /** CI-only browser fixture: does not connect to the internet, only returns synthetic OAuth denial. */
 public final class LoginFixtureActivity extends Activity {
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(20,30,20,20);
-        TextView label=new TextView(this);label.setText("Nexora QA · sin cuenta real");root.addView(label);
+        super.onCreate(state);LinearLayout root=new LinearLayout(this);root.setOrientation(1);float dpi=getResources().getDisplayMetrics().density;root.setPadding((int)(24*dpi),(int)(96*dpi),(int)(24*dpi),(int)(24*dpi));
+        TextView label=new TextView(this);label.setText("Nexora QA · sin cuenta real");label.setTextSize(20);label.setPadding(0,0,0,(int)(16*dpi));root.addView(label);
         Uri auth=getIntent().getData();boolean valid=false;Uri callback=null;
         try{
             if(auth!=null&&"https".equals(auth.getScheme())&&"auth.openai.com".equals(auth.getHost())&&"/api/accounts/authorize".equals(auth.getPath())){
