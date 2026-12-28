@@ -1,7 +1,7 @@
 """Smoke test on an authorized synthetic AVD. No real notifications, accounts or messages."""
 import os,re,subprocess,time,xml.etree.ElementTree as ET
 from pathlib import Path
-P="com.ojunny.nexora.preview08"
+P="com.ojunny.nexora.preview09"
 OUT=Path(os.environ.get("NEXORA_SMOKE_OUT","smoke-results"));OUT.mkdir(exist_ok=True)
 def adb(*args):
     return subprocess.check_output(["adb",*args], timeout=45)
@@ -96,7 +96,7 @@ def privacy_smoke():
     contains("0 de 6 aplicaciones autorizadas");choose("Elegir aplicaciones",scroll=True)
     choose("Gmail");choose("Guardar selección");contains("1 de 6 aplicaciones autorizadas");shot("16-privacidad-permitida")
     adb("shell","input","swipe","400","1150","400","420","400");time.sleep(.5)
-    contains("Vincula tu cuenta de IA para generar un borrador.")
+    contains_scroll("Vincula tu cuenta de IA para generar un borrador.")
     assert not any("Generar borrador con IA" in n.get("text","") for n in dump().iter("node"))
     shot("16a-borradores-sin-cuenta")
     adb("shell","input","swipe","400","420","400","1150","400");time.sleep(.5)
@@ -140,9 +140,28 @@ def privacy_smoke():
     shot("19c-propuesta-descartada")
     choose("Mi día");assert not any(n.get("text","")=="Revisar: send the draft tomorrow" for n in dump().iter("node"))
     assert adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="0"
-    choose("Flujos");choose("Configurar respuestas");choose("Elegir aplicaciones",scroll=True);choose("WhatsApp");choose("Guardar selección")
+    # Explicit meeting preset for the synthetic, currently permitted individual conversation.
+    choose("Flujos");choose("Configurar respuestas");choose("Modo reunión",scroll=True)
+    contains("Modo reunión para Contacto QA");contains("Inicio fijo: Hola, soy Nexora, su asistente.")
+    choose("Revisar");contains("Activar modo reunión");contains("Destinatario: Contacto QA")
+    contains("Hola, soy Nexora, su asistente.");shot("20a-reunion-revision");choose("Activar")
+    contains_scroll("Modo reunión activo");shot("20b-reunion-activa")
+    time.sleep(1)
+    adb("shell","am","start","-W","-n","com.whatsapp/com.ojunny.nexora.qa.FixtureActivity")
+    for _ in range(10):
+        if adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="1":break
+        time.sleep(1)
+    else:raise AssertionError("Meeting preset did not dispatch one authorized synthetic reply")
+    assert adb("shell","run-as","com.whatsapp","cat","files/meeting_prefix_ok.txt").decode().strip()=="1","Meeting reply did not identify assistant"
+    choose("Actualizar bandeja",scroll=True)
+    for _ in range(3):adb("shell","input","swipe","400","420","400","1200","350")
+    choose("Detener ahora",scroll=True);contains_scroll("En pausa")
+    adb("shell","am","start","-W","-n","com.whatsapp/com.ojunny.nexora.qa.FixtureActivity","--ez","second","true");time.sleep(1)
+    assert adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="1"
+    prefs=adb("shell","run-as",P,"cat","shared_prefs/automation.xml").decode();assert 'name="meeting"' not in prefs
+    choose("Elegir aplicaciones",scroll=True);choose("WhatsApp");choose("Guardar selección")
     contains("0 de 6 aplicaciones autorizadas")
-    assert adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="0"
+    assert adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="1"
     shot("20-qa-permiso-revocado")
     assert "Success" in adb("uninstall","com.whatsapp").decode(), "Fixture cleanup failed"
     adb("shell","cmd","notification","disallow_listener",P+"/com.ojunny.nexora.NotificationInboxService")
@@ -203,5 +222,5 @@ def main():
     choose("Mi día");choose("Cancelar recordatorio",scroll=True)
     routine_smoke();privacy_smoke()
     choose("Inicio");contains("NEXORA")
-    print("PASS: launch, connections, automation, permission gate, task persists after restart; local reminder denied, scheduled, canceled, delivered by Android; local routine persisted, reviewed, volume applied and task saved, stopped without next task, edited, external Android settings opened and deleted; privacy selection granted/revoked; eligible synthetic Android message blocked without linked account; canceled final review dispatched zero replies; proactive suggestion accepted locally and second dismissed, no message dispatch; production follow-up configured with actual 15-min interval, paused and canceled")
+    print("PASS: launch, connections, automation, permission gate, task persists after restart; local reminder denied, scheduled, canceled, delivered by Android; local routine persisted, reviewed, volume applied and task saved, stopped without next task, edited, external Android settings opened and deleted; privacy selection granted/revoked; eligible synthetic Android message blocked without linked account; canceled final review dispatched zero replies; proactive suggestion accepted locally and second dismissed, no message dispatch; production follow-up configured with actual 15-min interval, paused and canceled; single-recipient meeting preset reviewed and dispatched one synthetic identified reply, stopped and revoked")
 if __name__=="__main__":main()

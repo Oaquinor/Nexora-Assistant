@@ -116,6 +116,12 @@ public final class NotificationInboxService extends NotificationListenerService 
         return current!=null&&ReplyDraftPolicy.matches(reviewed.draftSnapshot(),current.draftSnapshot(),System.currentTimeMillis());
     }
     /** Optional local task hints only; ensure the active, allowed text has not changed. */
+    static boolean isCurrentRule(Entry reviewed){
+        NotificationInboxService s;synchronized(LOCK){s=instance;}
+        if(s==null||reviewed==null||!reviewed.canAutomate||!new AutomationStore(s).allowedPackage(reviewed.pkg))return false;
+        Entry current=s.resolve(reviewed);
+        return current!=null&&current.canAutomate&&reviewed.pkg.equals(current.pkg)&&reviewed.key.equals(current.key)&&reviewed.time==current.time&&reviewed.title.equals(current.title)&&reviewed.text.equals(current.text)&&Objects.equals(reviewed.shortcut,current.shortcut)&&Objects.equals(reviewed.sender,current.sender);
+    }
     static boolean isCurrentHint(Entry reviewed){
         NotificationInboxService s;synchronized(LOCK){s=instance;}
         if(s==null||reviewed==null||!new AutomationStore(s).allowedPackage(reviewed.pkg))return false;

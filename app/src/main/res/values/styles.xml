@@ -1,11 +1,23 @@
 <resources>
-  <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
-    <item name="android:fontFamily">sans</item>
-    <item name="android:windowLightStatusBar">false</item>
-    <item name="android:statusBarColor">#0A1020</item>
-    <item name="android:navigationBarColor">#0A1020</item>
-    <item name="android:windowBackground">#0A1020</item>
-    <item name="android:colorAccent">#67E7CE</item>
-    <item name="android:windowActionModeOverlay">true</item>
-  </style>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#0D171C</item>
+        <item name="android:navigationBarColor">#0D171C</item>
+        <item name="android:windowBackground">#0D171C</item>
+        <item name="android:colorBackground">#0D171C</item>
+        <item name="android:textColorPrimary">#F1F5F1</item>
+        <item name="android:textColorSecondary">#BBC9C6</item>
+        <item name="android:colorAccent">#88E5CC</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:alertDialogTheme">@style/NexoraDialog</item>
+    </style>
+    <style name="NexoraDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/nexora_dialog_surface</item>
+        <item name="android:colorBackground">#16232A</item>
+        <item name="android:colorAccent">#88E5CC</item>
+        <item name="android:textColorPrimary">#F1F5F1</item>
+        <item name="android:textColorSecondary">#BBC9C6</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
 </resources>

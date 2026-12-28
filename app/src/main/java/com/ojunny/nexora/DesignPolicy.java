@@ -1,0 +1,15 @@
+package com.ojunny.nexora;
+
+/** Pure visual tokens and responsive constraints shared by all native screens. */
+final class DesignPolicy {
+    static final int BG=0xff0d171c, PANEL=0xff16232a, PANEL_ALT=0xff1c2d33, BORDER=0xff354c53;
+    static final int INK=0xfff1f5f1,MUTED=0xffb9c9c6,TEAL=0xff88e5cc,ACCENT=0xffadbef7,ACCENT_INK=0xff10251f;
+    static final int TOUCH_MIN=48, MAX_CONTENT=580;
+    static int margin(int width){return width<=350?14:width<=550?18:24;}
+    static int contentWidth(int available){return Math.min(MAX_CONTENT,Math.max(1,available));}
+    static int columns(int width,float fontScale){if(fontScale>1.3f&&width<540)return 1;return width>=540&&fontScale<=1.3f?3:2;}
+    static boolean pair(int width,float fontScale){return width>=390&&fontScale<=1.15f;}
+    static double contrast(int first,int second){double a=luminance(first),b=luminance(second);return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);}
+    private static double luminance(int c){return 0.2126*linear((c>>16)&255)+0.7152*linear((c>>8)&255)+0.0722*linear(c&255);}
+    private static double linear(int v){double s=v/255.0;return s<=.04045?s/12.92:Math.pow((s+.055)/1.055,2.4);}
+}

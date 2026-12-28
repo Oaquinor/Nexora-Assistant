@@ -1,6 +1,6 @@
 # Nexora Assistant
 
-**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Preview 0.8 para pruebas privadas.
+**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Preview 0.9 para pruebas privadas.
 
 ## Lo que incluye
 - Asistente conversacional con texto, dictado por el reconocedor de voz de Android (según disponibilidad del dispositivo) y lectura TTS.
@@ -66,3 +66,11 @@ El endpoint nuevo se habilita sólo para agentes de texto explícitamente autori
 
 ### 0.8 Preview — asistencia proactiva local
 En **Mi día → Configurar seguimiento**, Nexora ofrece avisos personales y hasta dos o tres repeticiones acotadas (cada 15 o 60 minutos), con botones de Android para posponer y dar por terminada la tarea. Se puede pausar el seguimiento y establecer silencio. Los avisos son aproximados y su emisión no significa lectura. En **Asistente proactivo** se sugieren pendientes sin fecha o todavía abiertos; una opción separada permite detectar solicitudes explícitas de notificaciones recientes de aplicaciones previamente permitidas, presentar una propuesta revisable y, si se autoriza, emitir un aviso genérico limitado. No se crean tareas ni se ejecutan acciones para terceros sin aprobación. No usa cuota de IA para estas funciones locales. Consulta [alcance, controles y pruebas](docs/ANDROID-PROACTIVE.md) y [benchmark internacional](docs/MARKET-AND-ROADMAP.md).
+
+### 0.9 Preview — nueva identidad y modo reunión
+
+Interfaz nativa revisada con icono adaptativo (círculo y forma del launcher de Android), jerarquía más ligera, navegación compacta, márgenes responsivos y soporte de tipografía ampliada. Se conservan las acciones, permisos, modelos, rutinas, recordatorios y borradores anteriores. La APK de prueba usa un paquete independiente, no migra datos ni configura cuentas automáticamente.
+
+En **Inicio → Modo reunión** se elige una conversación de WhatsApp compatible que esté activa y autorizada. Nexora se presenta como asistente antes de la respuesta exacta revisada por el usuario; se define duración (15 min, 1 o 4 horas) y se puede detener en cualquier momento. No se habilita para todos los contactos, no atiende llamadas de voz desde la APK ni genera automáticamente respuestas contextuales con IA. La prueba física y el proveedor real siguen pendientes.
+
+La recepción de telefonía se desarrolla como una ruta independiente, apagada y sin servicio desplegado. El piloto de voz por turnos permite al llamante aceptar la transcripción y dejar un mensaje cuando el dueño ha activado la recepción. Requiere número autorizado y configuración, y todavía no existe conexión Android→operador de telefonía. Documentación y escenarios de pruebas: [Recepción de llamadas](docs/VOICE-RECEPTION-PILOT.md).

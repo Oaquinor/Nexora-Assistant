@@ -7,6 +7,10 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.provider.*;
 import android.speech.RecognizerIntent;
@@ -19,18 +23,18 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
-    private static final int BG=0xff0a1020,PANEL=0xff18243c,MUTED=0xffa8b7d0,INK=0xfff4f7ff,ACCENT=0xffb5a8ff,TEAL=0xff67e7ce,SEND=91;
+    private static final int BG=DesignPolicy.BG,PANEL=DesignPolicy.PANEL,MUTED=DesignPolicy.MUTED,INK=DesignPolicy.INK,ACCENT=DesignPolicy.ACCENT,TEAL=DesignPolicy.TEAL,SEND=91;
     private JSONArray modelCatalog=new JSONArray(); private boolean catalogLoading=false; private String catalogStatus="",lastRoute="";
     private RoutineStore routines; private RoutinePolicy.Run routineRun; private RoutineStore.Routine runningRoutine; private String runResult="";
     private ReminderManager reminders; private ProactiveStore proactive; private String pendingReminderId; private long pendingReminderAt; private int pendingFollowInterval,pendingFollowRepeats;private boolean pendingAlertOptIn;
     private SecureConfig config; private TaskStore tasks; private AutomationStore automations; private boolean pendingTorch; private boolean sessionVerified=false; private LinearLayout root,body,chatRows; private ScrollView chatScroll;
-    private EditText input; private TextView connection; private Button send;
+    private EditText input; private TextView connection; private View send,conversationReset; private String chatDraft="";
     private final ArrayList<Message> history=new ArrayList<>();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private TextToSpeech tts; private boolean ttsReady=false,busy=false,drafting=false; private int screen=0,requestGeneration=0; private volatile int draftEpoch=0;
     private static final class Message { private final String role,text; Message(String r,String t){role=r;text=t;} String role(){return role;} String text(){return text;} }
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);config=new SecureConfig(this);tasks=new TaskStore(this);automations=new AutomationStore(this);routines=new RoutineStore(this);registerShortcuts();reminders=new ReminderManager(this);proactive=new ProactiveStore(this);reminders.restore();
+        super.onCreate(state);if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);config=new SecureConfig(this);tasks=new TaskStore(this);automations=new AutomationStore(this);routines=new RoutineStore(this);registerShortcuts();reminders=new ReminderManager(this);proactive=new ProactiveStore(this);reminders.restore();
         tts=new TextToSpeech(this,status->{if(status==TextToSpeech.SUCCESS&&tts!=null){ttsReady=true;tts.setLanguage(new Locale("es","DO"));}});
         show(ReminderManager.OPEN.equals(getIntent().getAction())?2:ProactiveAlertManager.OPEN.equals(getIntent().getAction())?8:"com.ojunny.nexora.OPEN_ROUTINES".equals(getIntent().getAction())?7:0);
         if(Intent.ACTION_ASSIST.equals(getIntent().getAction()))root.post(this::listen);
@@ -38,73 +42,148 @@ public class MainActivity extends Activity {
     @Override protected void onResume(){super.onResume();if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();proactive.setAlerts(false);}if(root!=null&&(screen==2||screen==7||screen==8)){if(screen==2||screen==8)reminders.restore();show(screen);}else if(root!=null&&(screen==1||screen==3||screen==4||screen==5)){if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();}else if(automations.inboxEnabled())NotificationInboxService.refreshActive();show(screen);}}
     @Override protected void onStop(){draftEpoch++;if(routineRun!=null&&routineRun.active()){routineRun.stop();runResult="Rutina detenida al dejar Nexora en segundo plano.";}super.onStop();}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(ProactiveAlertManager.OPEN.equals(intent.getAction())){show(8);return;}if("com.ojunny.nexora.OPEN_ROUTINES".equals(intent.getAction())){show(7);return;}if(ReminderManager.OPEN.equals(intent.getAction())){show(2);return;}if(Intent.ACTION_ASSIST.equals(intent.getAction())){show(0);root.post(this::listen);}}
+    @Override public void onConfigurationChanged(Configuration next){super.onConfigurationChanged(next);if(root!=null)show(screen);}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private int windowWidth(){return getResources().getConfiguration().screenWidthDp;}
+    private int pageWidth(){return DesignPolicy.contentWidth(windowWidth()-2*DesignPolicy.margin(windowWidth()));}
+    private float fontScale(){return getResources().getConfiguration().fontScale;}
     private GradientDrawable round(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+    private GradientDrawable outline(int color,int radius,int stroke){GradientDrawable d=round(color,radius);d.setStroke(Math.max(1,dp(1)),stroke);return d;}
+    private Drawable ripple(int fill,int radius,int stroke){GradientDrawable shape=stroke==0?round(fill,radius):outline(fill,radius,stroke);return new RippleDrawable(ColorStateList.valueOf(0x337beac8),shape,round(0xffffffff,radius));}
     private LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
     private LinearLayout row(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
-    private TextView text(String s,int sp,int color,boolean bold){TextView v=new TextView(this);v.setText(s);v.setTextSize(sp);v.setTextColor(color);v.setTypeface(Typeface.DEFAULT,bold?Typeface.BOLD:Typeface.NORMAL);v.setLineSpacing(dp(2),1f);return v;}
+    private Typeface typeface(int weight){Typeface base=Typeface.create("sans-serif",Typeface.NORMAL);return Build.VERSION.SDK_INT>=28?Typeface.create(base,weight,false):Typeface.create(weight>=600?"sans-serif-medium":"sans-serif",weight>=700?Typeface.BOLD:Typeface.NORMAL);}
+    private TextView text(String s,int sp,int color,boolean bold){
+        TextView v=new TextView(this);v.setText(s);v.setTextSize(sp);v.setTextColor(color);v.setTypeface(typeface(bold?(sp>=25?600:550):400));
+        v.setIncludeFontPadding(false);v.setLineSpacing(dp(sp>=24?2:3),1f);if(bold&&sp>=25)v.setLetterSpacing(-.025f);else if(bold&&sp<=12)v.setLetterSpacing(.045f);return v;
+    }
     private void add(LinearLayout parent,View v,int top,int bottom){LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.topMargin=dp(top);l.bottomMargin=dp(bottom);parent.addView(v,l);}
-    private Button button(String label,Runnable action,boolean primary){Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(primary?BG:INK);b.setTextSize(14);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setMinHeight(dp(48));b.setPadding(dp(12),dp(10),dp(12),dp(10));b.setBackground(round(primary?TEAL:PANEL,16));b.setOnClickListener(v->action.run());return b;}
-    private LinearLayout card(){LinearLayout c=column();c.setBackground(round(PANEL,22));c.setPadding(dp(18),dp(16),dp(18),dp(16));return c;}
+    private Button button(String label,Runnable action,boolean primary){
+        Button b=new Button(this);b.setAllCaps(false);b.setText(label);int fg=primary?DesignPolicy.ACCENT_INK:INK;
+        b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{MUTED,fg}));
+        b.setTextSize(14);b.setTypeface(typeface(550));b.setGravity(Gravity.CENTER);b.setIncludeFontPadding(false);
+        b.setMinWidth(0);b.setMinHeight(dp(DesignPolicy.TOUCH_MIN));b.setMinimumHeight(dp(DesignPolicy.TOUCH_MIN));
+        b.setPadding(dp(12),dp(10),dp(12),dp(10));b.setStateListAnimator(null);b.setElevation(0);
+        b.setBackground(ripple(primary?TEAL:DesignPolicy.PANEL_ALT,22,primary?0:DesignPolicy.BORDER));
+        b.setOnClickListener(v->action.run());return b;
+    }
+    private ImageButton iconButton(String glyph,String desc,Runnable action,boolean primary){
+        ImageButton b=new ImageButton(this);b.setImageDrawable(new NexoraGlyph(glyph,primary?DesignPolicy.ACCENT_INK:INK));b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.setPadding(dp(12),dp(12),dp(12),dp(12));b.setBackground(ripple(primary?TEAL:DesignPolicy.PANEL,24,primary?0:DesignPolicy.BORDER));b.setContentDescription(desc);
+        b.setMinimumWidth(dp(48));b.setMinimumHeight(dp(48));b.setStateListAnimator(null);b.setElevation(0);b.setOnClickListener(v->action.run());return b;
+    }
+    private LinearLayout card(){LinearLayout c=column();c.setBackground(outline(PANEL,20,0xff2b3d45));c.setPadding(dp(14),dp(13),dp(14),dp(13));return c;}
+    private ScrollView pageScroll(){ScrollView sc=new ScrollView(this);sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(14));sc.setVerticalScrollBarEnabled(true);sc.setScrollbarFadingEnabled(true);return sc;}
+    private LinearLayout boundedColumn(){
+        LinearLayout v=new LinearLayout(this){
+            @Override protected void onMeasure(int width,int height){int available=View.MeasureSpec.getSize(width);int limit=dp(DesignPolicy.MAX_CONTENT);super.onMeasure(View.MeasureSpec.makeMeasureSpec(Math.min(available,limit),View.MeasureSpec.EXACTLY),height);}
+        };v.setOrientation(LinearLayout.VERTICAL);return v;
+    }
     private void show(int target){
+        boolean restoreFocus=screen==0&&target==0&&input!=null&&input.hasFocus();
+        if(screen==0&&input!=null)chatDraft=input.getText().toString();input=null;conversationReset=null;
         if(screen==5&&target!=5)draftEpoch++;
         if(target!=7&&routineRun!=null&&routineRun.active()){routineRun.stop();runResult="Rutina detenida al salir. Los pasos completados se conservan.";}
-        screen=target;root=column();root.setBackgroundColor(BG);root.setPadding(dp(18),dp(12),dp(18),dp(8));
-        root.setOnApplyWindowInsetsListener((v,i)->{
-            if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=i.getInsets(WindowInsets.Type.systemBars());root.setPadding(dp(18)+bars.left,dp(12)+bars.top,dp(18)+bars.right,dp(8)+Math.max(bars.bottom,i.getInsets(WindowInsets.Type.ime()).bottom));}
+        screen=target;final LinearLayout outer=column();root=outer;outer.setGravity(Gravity.CENTER_HORIZONTAL);outer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff101f25,BG,BG}));
+        int margin=DesignPolicy.margin(windowWidth());outer.setPadding(dp(margin),dp(8),dp(margin),dp(6));
+        LinearLayout shell=boundedColumn();outer.addView(shell,new LinearLayout.LayoutParams(-1,-1));
+        LinearLayout header=row();ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_nexora);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);header.addView(logo,new LinearLayout.LayoutParams(dp(42),dp(42)));
+        LinearLayout titles=column();titles.setPadding(dp(10),0,dp(5),0);TextView brand=text("NEXORA",19,INK,true);brand.setLetterSpacing(.075f);titles.addView(brand);
+        connection=text(sessionVerified?"● Sesión verificada":config.paired()?"● Vinculada · por verificar":"● Modo local · sin cuenta",12,sessionVerified?TEAL:MUTED,false);add(titles,connection,3,0);header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton profile=iconButton("profile","Abrir perfil",()->show(4),false);header.addView(profile,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        add(shell,header,0,10);View divider=new View(this);divider.setBackgroundColor(0xff273940);shell.addView(divider,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1))));
+        body=column();body.setPadding(0,dp(8),0,0);shell.addView(body,new LinearLayout.LayoutParams(-1,0,1));
+        if(target==0)chat();else if(target==1)actions();else if(target==2)taskPage();else if(target==3)connections();else if(target==4)settings();else if(target==6)modelPanel();else if(target==7)routinePage();else if(target==8)proactivePage();else inbox();
+        LinearLayout nav=row();nav.setBackground(outline(0xff142229,24,0xff2a3e46));nav.setPadding(dp(3),dp(3),dp(3),dp(3));
+        String[] tabs={"Inicio","Flujos","Mi día","Conexiones"},glyphs={"home","flows","day","connections"};
+        for(int k=0;k<4;k++){
+            final int n=k;boolean selected=k==target||(k==1&&(target==5||target==7))||(k==3&&(target==4||target==6))||(k==2&&target==8);
+            LinearLayout tab=column();tab.setGravity(Gravity.CENTER);tab.setMinimumHeight(dp(52));tab.setPadding(0,dp(3),0,dp(3));tab.setBackground(ripple(0x00000000,18,0));
+            FrameLayout pill=new FrameLayout(this);if(selected)pill.setBackground(round(0xff29483f,16));
+            ImageView icon=new ImageView(this);icon.setImageDrawable(new NexoraGlyph(glyphs[k],selected?TEAL:MUTED));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER);pill.addView(icon,ip);tab.addView(pill,new LinearLayout.LayoutParams(dp(48),dp(30)));
+            TextView caption=text(tabs[k],11,selected?TEAL:MUTED,selected);caption.setGravity(Gravity.CENTER);caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);tab.addView(caption,new LinearLayout.LayoutParams(-1,-2));
+            tab.setContentDescription(tabs[k]);tab.setSelected(selected);tab.setFocusable(true);tab.setClickable(true);tab.setOnClickListener(v->show(n));
+            tab.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName(android.widget.Button.class.getName());info.setSelected(selected);}});
+            nav.addView(tab,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        add(shell,nav,6,0);
+        outer.setOnApplyWindowInsetsListener((v,i)->{
+            if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());android.graphics.Insets ime=i.getInsets(WindowInsets.Type.ime());
+                boolean typing=i.isVisible(WindowInsets.Type.ime());outer.setPadding(dp(margin)+bars.left,dp(8)+bars.top,dp(margin)+bars.right,dp(6)+Math.max(bars.bottom,ime.bottom));nav.setVisibility(typing?View.GONE:View.VISIBLE);if(conversationReset!=null)conversationReset.setVisibility(typing?View.GONE:View.VISIBLE);}
             return i;
         });
-        LinearLayout header=row();TextView logo=text("✦",29,TEAL,true);logo.setGravity(Gravity.CENTER);logo.setBackground(round(PANEL,16));header.addView(logo,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        LinearLayout titles=column();titles.setPadding(dp(12),0,0,0);titles.addView(text("NEXORA",19,INK,true));titles.addView(text("PERSONAL AI  •  PREVIEW",10,MUTED,true));header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
-        TextView profile=text("◉",24,ACCENT,true);profile.setGravity(Gravity.CENTER);profile.setContentDescription("Abrir perfil");profile.setOnClickListener(v->show(4));header.addView(profile,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        add(root,header,0,12);
-        connection=text(sessionVerified?"●  Sesión verificada":config.paired()?"●  Sesión vinculada · por verificar":"●  Modo local  •  sin cuenta vinculada",12,sessionVerified?TEAL:MUTED,true);add(root,connection,0,11);
-        body=column();root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        if(target==0)chat();else if(target==1)actions();else if(target==2)taskPage();else if(target==3)connections();else if(target==4)settings();else if(target==6)modelPanel();else if(target==7)routinePage();else if(target==8)proactivePage();else inbox();
-        LinearLayout nav=row();String[] tabs={"✦\nInicio","▦\nFlujos","☷\nMi día","◉\nConexiones"};
-        nav.setBackground(round(0xff101a2e,24));nav.setPadding(dp(4),dp(4),dp(4),dp(4));
-        for(int k=0;k<4;k++){final int n=k;boolean selected=k==target||(k==1&&(target==5||target==7))||(k==3&&(target==4||target==6))||(k==2&&target==8);Button b=button(tabs[k],()->show(n),false);b.setTextSize(11);b.setTextColor(selected?TEAL:MUTED);b.setBackground(round(selected?0xff263e48:0xff101a2e,18));b.setPadding(dp(2),dp(8),dp(2),dp(8));b.setContentDescription(tabs[k].substring(2));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(56),1);p.setMargins(dp(2),0,dp(2),0);nav.addView(b,p);}
-        add(root,nav,8,0);setContentView(root);root.requestApplyInsets();
+        setContentView(outer);outer.requestApplyInsets();
+        if(target==0&&restoreFocus&&input!=null){input.requestFocus();input.setSelection(input.length());}
     }
     private void chat(){
-        chatScroll=new ScrollView(this);chatScroll.setFillViewport(true);chatScroll.setClipToPadding(false);chatRows=column();chatScroll.addView(chatRows);body.addView(chatScroll,new LinearLayout.LayoutParams(-1,0,1));
+        chatScroll=pageScroll();chatScroll.setFillViewport(true);chatRows=column();chatScroll.addView(chatRows);body.addView(chatScroll,new LinearLayout.LayoutParams(-1,0,1));
         if(history.isEmpty()){
-            LinearLayout intro=card();GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff202a50,0xff122839,0xff131d33});bg.setCornerRadius(dp(28));intro.setBackground(bg);
-            TextView badge=text("✦   INTELIGENCIA PERSONAL",11,TEAL,true);badge.setGravity(Gravity.CENTER);add(intro,badge,0,4);
-            NexoraOrb orb=new NexoraOrb(this);intro.addView(orb,new LinearLayout.LayoutParams(-1,dp(130)));
-            TextView welcome=text("Hola, soy "+config.name()+".",28,INK,true);welcome.setGravity(Gravity.CENTER);add(intro,welcome,0,4);
-            TextView subtitle=text("Tu día, tus ideas y tu teléfono. Todo comienza con una petición.",15,MUTED,false);subtitle.setGravity(Gravity.CENTER);add(intro,subtitle,0,12);
-            add(intro,button("Hablar con "+config.name(),this::listen,true),4,0);add(chatRows,intro,0,12);
+            add(chatRows,text("TU ASISTENTE PERSONAL",11,TEAL,true),5,5);
+            LinearLayout intro=row();intro.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout story=column();story.setPadding(0,0,dp(6),0);String name=config.name();
+            add(story,text("Hola, soy "+name+".",windowWidth()>=600?34:29,INK,true),0,6);
+            add(story,text("Organiza tu día. Escribe o usa el micrófono para empezar.",14,MUTED,false),0,0);
+            intro.addView(story,new LinearLayout.LayoutParams(0,-2,1));NexoraOrb orb=new NexoraOrb(this);
+            int orbSize=fontScale()>1.3f?92:windowWidth()>=600?150:windowWidth()<=350?100:120;
+            intro.addView(orb,new LinearLayout.LayoutParams(dp(orbSize),dp(orbSize)));add(chatRows,intro,0,12);
+            add(chatRows,text("A MANO",11,MUTED,true),0,5);
+            int pending=0;for(TaskStore.Task t:tasks.read())if(!t.done)pending++;
+            addTilePair(chatRows,"☷","Mi día",pending==0?"Sin pendientes":pending+" pendientes",()->show(2),"⚡","Modo reunión","Elegir conversación",()->show(5));
             if(!config.paired()){
-                LinearLayout link=card();add(link,text("Desbloquea tu asistente",17,INK,true),0,4);add(link,text("Vincula tu cuenta con Nexora. Sin configurar servidores ni tokens.",13,MUTED,false),0,6);add(link,button("Vincular mi cuenta",this::pairDialog,true),4,0);add(chatRows,link,0,10);
+                LinearLayout link=card();LinearLayout detail=row();ImageView mark=new ImageView(this);mark.setImageDrawable(new NexoraGlyph("connections",ACCENT));mark.setScaleType(ImageView.ScaleType.FIT_CENTER);detail.addView(mark,new LinearLayout.LayoutParams(dp(26),dp(26)));LinearLayout words=column();words.setPadding(dp(10),0,0,0);add(words,text("Conecta tu inteligencia",16,INK,true),0,3);add(words,text("Vincula tu cuenta para conversar con IA.",13,MUTED,false),0,0);detail.addView(words,new LinearLayout.LayoutParams(0,-2,1));add(link,detail,0,6);add(link,button("Vincular mi cuenta",this::pairDialog,false),0,0);add(chatRows,link,0,10);
             }
-            add(chatRows,text("TU CENTRO DE CONTROL",11,MUTED,true),2,6);
-            LinearLayout actionsRow=row();tile(actionsRow,"▦","Automatizaciones","WhatsApp y dispositivo",()->show(1));tile(actionsRow,"☷","Organiza tu día","Lista de tareas",()->show(2));add(chatRows,actionsRow,0,8);
-        }else{for(Message m:history)addBubble(m);if(busy)add(chatRows,text("✦  "+config.name()+" está pensando…",14,TEAL,true),4,8);}
-        LinearLayout composer=row();input=new EditText(this);input.setTextColor(INK);input.setHintTextColor(MUTED);input.setHint("Pide algo a "+config.name()+"…");input.setTextSize(16);input.setMaxLines(4);input.setPadding(dp(14),dp(11),dp(14),dp(11));input.setBackground(round(PANEL,22));composer.addView(input,new LinearLayout.LayoutParams(0,-2,1));
-        Button mic=button("🎙",this::listen,false);mic.setContentDescription("Dictar comando por voz");LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(dp(48),dp(50));mp.leftMargin=dp(6);composer.addView(mic,mp);
-        send=button(busy?"…":"➜",this::submit,true);send.setContentDescription("Enviar mensaje");send.setEnabled(!busy);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(48),dp(50));sp.leftMargin=dp(6);composer.addView(send,sp);add(body,composer,8,0);
-        if(!history.isEmpty())add(body,button("＋  Nueva conversación",()->{requestGeneration++;history.clear();busy=false;if(tts!=null)tts.stop();show(0);},false),5,0);
-        if(!history.isEmpty())scroll();
+            add(chatRows,text("TU ESPACIO",11,MUTED,true),2,5);
+            addTilePair(chatRows,"▦","Flujos","Acciones y mensajes",()->show(1),"✦","Tu seguimiento","Sugerencias locales",()->show(8));
+        }else{for(Message m:history)addBubble(m);if(busy)add(chatRows,text(config.name()+" está pensando…",13,TEAL,true),6,8);}
+        LinearLayout composer=row();composer.setGravity(Gravity.BOTTOM);input=new EditText(this);input.setTextColor(INK);input.setHintTextColor(MUTED);input.setHint("Pide algo a "+config.name()+"…");input.setContentDescription("Escribe un mensaje");input.setTextSize(16);input.setTypeface(typeface(400));input.setMaxLines(4);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setPadding(dp(14),dp(11),dp(14),dp(11));input.setMinimumHeight(dp(48));input.setBackground(outline(PANEL,24,DesignPolicy.BORDER));input.setText(chatDraft);composer.addView(input,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton mic=iconButton("mic","Dictar comando por voz",this::listen,false);LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(dp(48),dp(48));mp.leftMargin=dp(6);composer.addView(mic,mp);
+        send=iconButton("send","Enviar mensaje",this::submit,true);send.setEnabled(!busy);send.setAlpha(busy?.55f:1f);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(48),dp(48));sp.leftMargin=dp(6);composer.addView(send,sp);add(body,composer,6,0);
+        if(!history.isEmpty()){conversationReset=button("＋  Nueva conversación",()->{requestGeneration++;history.clear();busy=false;chatDraft="";input.setText("");if(tts!=null)tts.stop();show(0);},false);add(body,conversationReset,5,0);}
+        if(!history.isEmpty()&&!restoreInputScroll())scroll();
+    }
+    private boolean restoreInputScroll(){return !chatDraft.isEmpty();}
+    private String glyphFor(String title){
+        String t=title.toLowerCase(Locale.ROOT);
+        if(t.contains("mi día")||t.contains("agenda")||t.contains("calendario")||t.contains("tarea"))return "day";
+        if(t.contains("conex")||t.contains("bluetooth"))return "connections";
+        if(t.contains("reunión")||t.contains("minutos")||t.contains("alarma")||t.contains("seguimiento"))return "clock";
+        if(t.contains("whatsapp")||t.contains("bandeja")||t.contains("correo")||t.contains("mensaj"))return "message";
+        if(t.contains("wifi")||t.contains("wi-fi"))return "wifi";
+        if(t.contains("ajustes")||t.contains("batería")||t.contains("molestar"))return "settings";
+        if(t.contains("cámara"))return "camera";if(t.contains("calculadora"))return "calculator";if(t.contains("volumen"))return "volume";
+        if(t.contains("linterna"))return "flash";if(t.contains("contactos"))return "profile";if(t.contains("mapa"))return "map";
+        return "flows";
+    }
+    private void addTilePair(LinearLayout parent,String ia,String ta,String da,Runnable aa,String ib,String tb,String db,Runnable ab){
+        LinearLayout a=row();tile(a,ia,ta,da,aa);if(DesignPolicy.columns(pageWidth(),fontScale())==1){add(parent,a,0,6);a=row();}tile(a,ib,tb,db,ab);add(parent,a,0,8);
     }
     private void tile(LinearLayout parent,String icon,String title,String detail,Runnable action){
-        LinearLayout c=card();c.setPadding(dp(12),dp(12),dp(12),dp(12));c.setMinimumHeight(dp(112));add(c,text(icon,24,TEAL,true),0,8);add(c,text(title,15,INK,true),0,3);add(c,text(detail,12,MUTED,false),0,0);c.setClickable(true);c.setFocusable(true);c.setContentDescription(title+", "+detail);c.setOnClickListener(v->action.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);parent.addView(c,lp);
+        LinearLayout c=column();c.setBackground(ripple(PANEL,18,0xff2c4248));c.setPadding(dp(11),dp(10),dp(11),dp(10));c.setMinimumHeight(dp(84));
+        ImageView symbol=new ImageView(this);symbol.setImageDrawable(new NexoraGlyph(glyphFor(title),TEAL));symbol.setScaleType(ImageView.ScaleType.FIT_CENTER);symbol.setPadding(dp(5),dp(5),dp(5),dp(5));symbol.setBackground(round(0xff233c3a,12));symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if(pageWidth()<400){c.addView(symbol,new LinearLayout.LayoutParams(dp(30),dp(30)));add(c,text(title,14,INK,true),5,3);}
+        else{LinearLayout heading=row();heading.addView(symbol,new LinearLayout.LayoutParams(dp(30),dp(30)));TextView name=text(title,14,INK,true);name.setPadding(dp(8),0,0,0);heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));add(c,heading,0,4);}
+        add(c,text(detail,12,MUTED,false),0,0);c.setClickable(true);c.setFocusable(true);c.setContentDescription(title+", "+detail);c.setOnClickListener(v->action.run());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);parent.addView(c,lp);
     }
     private void addBubble(Message m){
-        LinearLayout c=card();if(m.role().equals("user"))c.setBackground(round(0xff303d65,22));
-        add(c,text((m.role().equals("user")||m.role().equals("local"))?"TÚ":m.role().equals("assistant")?config.name().toUpperCase(Locale.ROOT):"ESTADO",10,m.role().equals("user")?ACCENT:TEAL,true),0,5);
-        TextView content=text(m.text(),16,INK,false);content.setTextIsSelectable(true);add(c,content,0,2);add(chatRows,c,3,9);
+        if(m.role().equals("status")){TextView status=text(m.text(),12,MUTED,false);status.setPadding(dp(8),dp(3),dp(8),dp(3));add(chatRows,status,1,6);return;}
+        boolean own=m.role().equals("user")||m.role().equals("local");LinearLayout c=column();c.setPadding(dp(14),dp(10),dp(14),dp(10));
+        if(own)c.setBackground(outline(0xff203a3a,18,0xff35514c));
+        add(c,text(own?"TÚ":config.name().toUpperCase(Locale.ROOT),11,own?TEAL:ACCENT,true),0,5);
+        TextView content=text(m.text(),16,INK,false);content.setTextIsSelectable(true);add(c,content,0,0);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(5);p.bottomMargin=dp(6);if(own)p.leftMargin=dp(24);else p.rightMargin=dp(12);chatRows.addView(c,p);
     }
     private void scroll(){if(chatScroll!=null)chatScroll.post(()->chatScroll.fullScroll(View.FOCUS_DOWN));}
     private void append(String role,String message){history.add(new Message(role,message));while(history.size()>40)history.remove(0);if(screen==0){show(0);}}
     private void submit(){
         if(busy||input==null)return;String s=input.getText().toString().trim();if(s.isEmpty())return;
-        if(s.length()>8000){notice("El mensaje es demasiado largo.");return;}
+        if(s.length()>8000){notice("El mensaje es demasiado largo.");return;}input.setText("");chatDraft="";
         java.util.regex.Matcher task=java.util.regex.Pattern.compile("(?iu)^(?:añade|agrega|crea) (?:una )?tarea:? +(.+)$").matcher(s);
         if(task.matches()){try{tasks.add(task.group(1));append("local",s);append("status","Tarea añadida a Mi día.");}catch(IllegalArgumentException e){notice(e.getMessage());}return;}
         LocalCommand cmd=LocalCommand.parse(s);
         append(cmd==null?"user":"local",s);
-        if(cmd!=null){confirm(cmd);return;}
+        if(cmd!=null){if(cmd.type().equals("meeting")){notice("Elige una conversación y revisa el texto antes de activar.");show(5);}else confirm(cmd);return;}
         if(!config.paired()){append("status","Vincula tu cuenta desde Conexiones para conversar con IA. Las acciones del teléfono y Mi día funcionan sin conexión.");return;}
         busy=true;show(0);connection.setText("●  Consultando tu asistente…");
         final int request=++requestGeneration;final String origin=config.origin();final String model=config.requestedModel();
@@ -122,20 +201,20 @@ public class MainActivity extends Activity {
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"es-DO").putExtra(RecognizerIntent.EXTRA_PROMPT,"Habla con "+config.name());
         try{startActivityForResult(i,SEND);}catch(ActivityNotFoundException e){notice("Este dispositivo no tiene un reconocedor de voz disponible.");}
     }
-    @Override protected void onActivityResult(int r,int code,Intent data){super.onActivityResult(r,code,data);if(r==SEND&&code==RESULT_OK&&data!=null){ArrayList<String> words=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(words!=null&&!words.isEmpty()){if(screen!=0)show(0);input.setText(words.get(0));input.setSelection(input.length());}}}
+    @Override protected void onActivityResult(int r,int code,Intent data){super.onActivityResult(r,code,data);if(r==SEND&&code==RESULT_OK&&data!=null){ArrayList<String> words=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(words!=null&&!words.isEmpty()){LocalCommand voice=LocalCommand.parse(words.get(0));if(voice!=null&&voice.type().equals("meeting")){notice("Elige una conversación y revisa el texto antes de activar.");show(5);return;}if(screen!=0)show(0);input.setText(words.get(0));input.setSelection(input.length());}}}
     private void actions(){
-        ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
+        ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Centro de automatización",26,INK,true),2,4);add(content,text("Delega rutinas, respuestas y acciones en tu teléfono.",14,MUTED,false),0,14);
-        LinearLayout hero=card();add(hero,text("⚡  RESPUESTA AUTOMÁTICA",11,TEAL,true),0,6);
-        add(hero,text(automations.active()?"Regla activa":"Tu asistente, incluso ocupado",20,INK,true),0,6);
-        add(hero,text(automations.active()?"Conversación: "+automations.target():"Crea una respuesta temporal para una conversación de WhatsApp compatible.",14,MUTED,false),0,8);
+        LinearLayout hero=card();add(hero,text("MENSAJERÍA Y MODO REUNIÓN",11,TEAL,true),0,4);
+        add(hero,text(automations.active()?(automations.meeting()?"Modo reunión activo":"Regla activa"):"Cuando estás ocupado",20,INK,true),0,6);
+        add(hero,text(automations.active()?"Conversación: "+automations.target():"Configura una respuesta temporal de tu asistente para una conversación permitida. No atiende llamadas de voz.",14,MUTED,false),0,8);
         add(hero,button(automations.active()?"Administrar regla":"Configurar respuestas",()->show(5),true),0,0);add(content,hero,0,10);
-        LinearLayout routine=card();add(routine,text("✦  RUTINAS PERSONALES",11,ACCENT,true),0,5);add(routine,text("Tu flujo, a tu manera",20,INK,true),0,5);add(routine,text("Encadena acciones locales sin consumir IA. Revisa cada paso y conserva el control.",14,MUTED,false),0,8);add(routine,button("Mis rutinas",()->show(7),true),0,0);add(content,routine,0,10);
-        LinearLayout featured=row();tile(featured,"✉","Bandeja inteligente","Avisos de mensajes y correo",()->show(5));tile(featured,"◉","Conexiones","Permisos e integraciones",()->show(3));add(content,featured,0,10);
+        LinearLayout routine=card();add(routine,text("✦  RUTINAS PERSONALES",11,ACCENT,true),0,5);add(routine,text("Tu flujo, a tu manera",20,INK,true),0,5);add(routine,text("Encadena acciones locales sin consumir IA. Revisa cada paso y conserva el control.",14,MUTED,false),0,8);add(routine,button("Mis rutinas",()->show(7),false),0,0);add(content,routine,0,10);
+        addTilePair(content,"✉","Bandeja inteligente","Avisos de mensajes y correo",()->show(5),"◉","Conexiones","Permisos e integraciones",()->show(3));
         LinearLayout scheduled=card();add(scheduled,text("Recordatorios programados",18,INK,true),0,4);add(scheduled,text("Programa un aviso personal desde Mi día. Funciona sin conexión; Android puede retrasar el aviso.",14,MUTED,false),0,8);add(scheduled,button("Administrar recordatorios",()->show(2),false),0,0);add(content,scheduled,0,10);
         add(content,text("CONTROL DEL DISPOSITIVO",11,TEAL,true),6,7);
         String[][] quick={{"Conectividad","◉","Wi-Fi","Abre wifi","⌁","Bluetooth","Abre bluetooth","⚙","Ajustes","Abre ajustes"},{"Comunicación","◆","WhatsApp","Abre whatsapp","✉","Correo","Abre correo","◎","Contactos","Abre contactos"},{"Productividad","▣","Cámara","Abre cámara","▤","Calculadora","Abre calculadora","▦","Calendario","Abre calendario"},{"En movimiento","◷","5 minutos","Pon un temporizador de 5 minutos","◴","Alarma 07:30","Alarma a las 07:30","⌖","Mapa","Navega a Santo Domingo"},{"Control de hardware","◈","Linterna +","Enciende linterna","◇","Linterna −","Apaga linterna","▴","Subir volumen","Sube volumen","▾","Bajar volumen","Baja volumen","◐","No molestar","Abre no molestar","▣","Batería","Abre batería"}};
-        for(String[] g:quick){add(content,text(g[0],16,INK,true),8,8);for(int i=1;i<g.length;i+=6){LinearLayout r=row();for(int j=i;j<Math.min(i+6,g.length);j+=3){String cmd=g[j+2];tile(r,g[j],g[j+1],"Abrir",()->{LocalCommand lc=LocalCommand.parse(cmd);if(lc!=null)confirm(lc);});}if(i+6>g.length){View spacer=new View(this);r.addView(spacer,new LinearLayout.LayoutParams(0,1,1));}add(content,r,0,8);}}
+        int columns=DesignPolicy.columns(pageWidth(),fontScale());for(String[] g:quick){add(content,text(g[0],16,INK,true),8,5);for(int i=1;i<g.length;i+=3*columns){LinearLayout r=row();int used=0;for(int j=i;j<Math.min(i+3*columns,g.length);j+=3){String cmd=g[j+2];tile(r,g[j],g[j+1],"Abrir",()->{LocalCommand lc=LocalCommand.parse(cmd);if(lc!=null)confirm(lc);});used++;}while(used++<columns){View spacer=new View(this);r.addView(spacer,new LinearLayout.LayoutParams(0,1,1));}add(content,r,0,6);}}
         LinearLayout c=card();add(c,text("Hazlo con tu voz",18,INK,true),0,5);add(c,text("Redacta un correo, prepara WhatsApp, marca un número, comparte texto o crea un evento. Nexora abre un borrador para que lo revises.",14,MUTED,false),0,8);add(c,button("Dictar una acción",this::listen,true),0,0);add(content,c,6,10);
     }
     private void registerShortcuts(){
@@ -152,7 +231,7 @@ public class MainActivity extends Activity {
         }catch(RuntimeException ignored){/* launcher support differs by device */}
     }
     private void routinePage(){
-        ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
+        ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Mis rutinas",28,INK,true),2,4);
         add(content,text("Acciones locales que tú defines. No necesitan cuenta, Internet ni permisos amplios.",14,MUTED,false),0,10);
         if(routineRun!=null){
@@ -233,18 +312,20 @@ public class MainActivity extends Activity {
         }).show();
     }
     private void taskPage(){
-        ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
+        ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         ArrayList<TaskStore.Task> list=tasks.read();int done=0;for(TaskStore.Task t:list)if(t.done)done++;
         add(content,text("Mi día",28,INK,true),1,4);add(content,text("Un espacio para lo que realmente importa.",14,MUTED,false),0,12);
-        LinearLayout summary=card();add(summary,text("TU PROGRESO",11,TEAL,true),0,6);add(summary,text(done+" de "+list.size()+" tareas",24,INK,true),0,7);
-        ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(Math.max(1,list.size()));bar.setProgress(done);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(TEAL));add(summary,bar,4,4);add(summary,text("Se guardan en este dispositivo, incluso sin internet.",12,MUTED,false),4,0);add(content,summary,0,8);
-        add(content,button("Asistente proactivo",()->show(8),false),0,7);
-        add(content,button("＋  Nueva tarea",this::newTask,true),0,12);
+        LinearLayout summary=card();LinearLayout overview=row();LinearLayout metric=column();add(metric,text("TU PROGRESO",10,TEAL,true),0,3);add(metric,text(done+" de "+list.size()+" tareas",23,INK,true),0,0);overview.addView(metric,new LinearLayout.LayoutParams(0,-2,1));
+        TextView count=text(list.size()-done+" pendientes",12,MUTED,true);count.setGravity(Gravity.CENTER);count.setPadding(dp(8),dp(6),dp(8),dp(6));count.setBackground(round(0xff263b3c,14));overview.addView(count,new LinearLayout.LayoutParams(-2,-2));add(summary,overview,0,6);
+        ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(Math.max(1,list.size()));bar.setProgress(done);bar.setProgressTintList(ColorStateList.valueOf(TEAL));bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xff3b5057));add(summary,bar,2,3);add(summary,text("Guardado en este dispositivo · funciona sin internet",11,MUTED,false),3,0);add(content,summary,0,8);
+        Button assistant=button("Asistente proactivo",()->show(8),false),create=button("＋  Nueva tarea",this::newTask,true);
+        if(windowWidth()>=350&&fontScale()<=1.2f){LinearLayout pair=row();pair.setGravity(Gravity.TOP);LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-2,1);left.rightMargin=dp(5);pair.addView(assistant,left);LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-2,1);right.leftMargin=dp(5);pair.addView(create,right);add(content,pair,0,11);}
+        else{add(content,assistant,0,5);add(content,create,0,10);}
         if(list.isEmpty())add(content,text("Todavía no hay tareas. Añade lo primero que quieres hacer hoy.",15,MUTED,false),6,10);
-        for(TaskStore.Task t:list){LinearLayout c=card();CheckBox check=new CheckBox(this);check.setText(t.title);check.setTextSize(16);check.setTextColor(t.done?MUTED:INK);check.setChecked(t.done);check.setOnCheckedChangeListener((b,v)->{if(v){if(tasks.complete(t.id))reminders.completeFromUi(t.id);}else tasks.toggle(t.id);show(2);});add(c,check,0,4);LinearLayout r=row();Button calendar=button("Agendar",()->confirm(new LocalCommand("event",t.title)),false);Button del=button("Eliminar",()->new AlertDialog.Builder(this).setTitle("Eliminar tarea").setMessage(t.title).setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",(d,w)->{reminders.cancel(t.id);proactive.forget(t.id);tasks.remove(t.id);show(2);}).show(),false);r.addView(calendar,new LinearLayout.LayoutParams(0,-2,1));r.addView(del,new LinearLayout.LayoutParams(0,-2,1));add(c,r,0,0);String reminderLabel=reminders.label(t.id);if(!reminderLabel.isEmpty())add(c,text(reminderLabel,13,MUTED,false),5,2);if(!t.done){add(c,button(reminders.at(t.id)>0?"Cambiar recordatorio":"Programar recordatorio",()->reminderDialog(t),false),4,0);if(reminders.at(t.id)>0)add(c,button("Cancelar recordatorio",()->{reminders.cancelReminder(t.id);proactive.defer(t.id);show(2);},false),2,0);add(c,button("Configurar seguimiento",()->followUpDialog(t),false),3,0);}if(!reminders.historyLabel(t.id).isEmpty())add(c,button("Ver actividad de avisos",()->new AlertDialog.Builder(this).setTitle("Actividad local de avisos").setMessage(reminders.historyLabel(t.id)+"\n\nEmitido a Android no significa que se haya leído. Se guardan los últimos ocho eventos.").setPositiveButton("Cerrar",null).show(),false),3,0);add(content,c,0,8);}
+        for(TaskStore.Task t:list){LinearLayout c=card();CheckBox check=new CheckBox(this);check.setText(t.title);check.setTextSize(16);check.setTypeface(typeface(500));check.setMinimumHeight(dp(48));check.setButtonTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{TEAL,MUTED}));check.setTextColor(t.done?MUTED:INK);check.setChecked(t.done);check.setOnCheckedChangeListener((b,v)->{if(v){if(tasks.complete(t.id))reminders.completeFromUi(t.id);}else tasks.toggle(t.id);show(2);});add(c,check,0,4);LinearLayout r=row();Button calendar=button("Agendar",()->confirm(new LocalCommand("event",t.title)),false);Button del=button("Eliminar",()->new AlertDialog.Builder(this).setTitle("Eliminar tarea").setMessage(t.title).setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",(d,w)->{reminders.cancel(t.id);proactive.forget(t.id);tasks.remove(t.id);show(2);}).show(),false);r.addView(calendar,new LinearLayout.LayoutParams(0,-2,1));r.addView(del,new LinearLayout.LayoutParams(0,-2,1));add(c,r,0,0);String reminderLabel=reminders.label(t.id);if(!reminderLabel.isEmpty())add(c,text(reminderLabel,13,MUTED,false),5,2);if(!t.done){add(c,button(reminders.at(t.id)>0?"Cambiar recordatorio":"Programar recordatorio",()->reminderDialog(t),false),4,0);if(reminders.at(t.id)>0)add(c,button("Cancelar recordatorio",()->{reminders.cancelReminder(t.id);proactive.defer(t.id);show(2);},false),2,0);add(c,button("Configurar seguimiento",()->followUpDialog(t),false),3,0);}if(!reminders.historyLabel(t.id).isEmpty())add(c,button("Ver actividad de avisos",()->new AlertDialog.Builder(this).setTitle("Actividad local de avisos").setMessage(reminders.historyLabel(t.id)+"\n\nEmitido a Android no significa que se haya leído. Se guardan los últimos ocho eventos.").setPositiveButton("Cerrar",null).show(),false),3,0);add(content,c,0,8);}
     }
     private void proactivePage(){
-        ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
+        ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Asistente proactivo",27,INK,true),2,4);
         add(content,text("Te ayuda a recordar y a descubrir posibles pendientes sin gastar IA ni decidir por ti.",14,MUTED,false),0,10);
         LinearLayout controls=card();add(controls,text("SEGUIMIENTOS",11,TEAL,true),0,5);
@@ -392,13 +473,13 @@ public class MainActivity extends Activity {
             };startActivity(i);
         }catch(ActivityNotFoundException e){notice("No hay una aplicación compatible instalada.");}catch(Exception e){notice("Android no permitió abrir esta acción.");}
     }
-    private EditText field(String value,String hint,boolean password){EditText x=new EditText(this);x.setTextColor(INK);x.setHintTextColor(MUTED);x.setTextSize(15);x.setHint(hint);x.setSingleLine(true);x.setPadding(dp(12),dp(10),dp(12),dp(10));x.setBackground(round(BG,12));x.setInputType(password?InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);x.setText(value);return x;}
+    private EditText field(String value,String hint,boolean password){EditText x=new EditText(this);x.setTextColor(INK);x.setHintTextColor(MUTED);x.setTextSize(15);x.setHint(hint);x.setSingleLine(true);x.setPadding(dp(12),dp(10),dp(12),dp(10));x.setMinimumHeight(dp(48));x.setBackground(outline(BG,16,DesignPolicy.BORDER));x.setInputType(password?InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);x.setText(value);return x;}
     private boolean notificationAccess(){try{android.app.NotificationManager n=(android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE);ComponentName component=new ComponentName(this,NotificationInboxService.class);if(Build.VERSION.SDK_INT>=27)return n.isNotificationListenerAccessGranted(component);String enabled=Settings.Secure.getString(getContentResolver(),"enabled_notification_listeners");if(enabled==null)return false;for(String id:enabled.split(":"))if(component.equals(ComponentName.unflattenFromString(id)))return true;return false;}catch(RuntimeException e){return false;}}
     private void requestInbox(){
         new AlertDialog.Builder(this).setTitle("Acceso voluntario a notificaciones").setMessage("Android concede acceso a las notificaciones del teléfono. Nexora no leerá ninguna aplicación hasta que selecciones cuáles quieres permitir. Puedes elegir entre WhatsApp, WhatsApp Business, Gmail, Mensajes, Telegram y Signal. Los avisos se muestran en memoria y no se guardan. Solo se comparte el texto de un mensaje individual cuando apruebas expresamente generar un borrador con IA. Las respuestas solo ocurren cuando tú las apruebas o activas una regla temporal para una conversación compatible. Puedes revocar el acceso en cualquier momento.").setNegativeButton("Cancelar",null).setPositiveButton("Ir a permisos",(d,w)->{automations.setInboxEnabled(true);try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception e){automations.setInboxEnabled(false);notice("Abre Acceso a notificaciones en Ajustes.");}}).show();
     }
     private void connections(){
-        ScrollView scroll=new ScrollView(this);LinearLayout content=column();scroll.addView(content);body.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
+        ScrollView scroll=pageScroll();LinearLayout content=column();scroll.addView(content);body.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Conexiones",29,INK,true),2,4);add(content,text("Todas tus capacidades y su estado real, en un solo lugar.",14,MUTED,false),0,12);
         LinearLayout ai=card();add(ai,text("✦  NEXORA INTELLIGENCE",12,ACCENT,true),0,5);add(ai,text(config.paired()?(sessionVerified?"Sesión verificada":"Sesión vinculada"):"Cuenta de IA sin vincular",20,INK,true),0,7);add(ai,text("OpenAI / Codex mediante una instancia privada administrada por Nexora. La autorización del proveedor es independiente.",13,MUTED,false),0,8);
         add(ai,button(config.paired()?"Ver mi cuenta":"Vincular cuenta de IA",config.paired()?()->show(4):this::pairDialog,true),0,0);add(content,ai,0,12);
@@ -434,7 +515,7 @@ public class MainActivity extends Activity {
         });
     }
     private void modelPanel(){
-        ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
+        ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Inteligencia a tu medida",27,INK,true),2,4);add(content,text("Elige cómo Nexora utiliza los modelos de tu propia cuenta.",14,MUTED,false),0,12);
         LinearLayout c=card();add(c,text("✦  MODO DE SELECCIÓN",11,ACCENT,true),0,5);
         Switch automatic=new Switch(this);automatic.setText("Modo automático");automatic.setTextColor(INK);automatic.setTextSize(17);automatic.setChecked(config.automatic());automatic.setOnCheckedChangeListener((b,v)->{config.automatic(v);show(6);});add(c,automatic,4,8);
@@ -456,18 +537,18 @@ public class MainActivity extends Activity {
         add(content,button("Volver a conexiones",()->show(3),false),0,8);
     }
     private void connectionCard(LinearLayout parent,String icon,String title,String status,String detail,Runnable action,boolean active){
-        LinearLayout c=card();LinearLayout header=row();TextView badge=text(icon,18,active?TEAL:ACCENT,true);badge.setGravity(Gravity.CENTER);badge.setBackground(round(0xff253653,13));header.addView(badge,new LinearLayout.LayoutParams(dp(46),dp(46)));LinearLayout t=column();t.setPadding(dp(10),0,0,0);add(t,text(title,16,INK,true),0,3);add(t,text("● "+status,12,active?TEAL:MUTED,true),0,0);header.addView(t,new LinearLayout.LayoutParams(0,-2,1));add(c,header,0,7);add(c,text(detail,13,MUTED,false),0,7);add(c,button("Administrar",action,false),0,0);add(parent,c,0,8);
+        LinearLayout c=card();LinearLayout header=row();TextView badge=text(icon,15,active?TEAL:ACCENT,true);badge.setGravity(Gravity.CENTER);badge.setBackground(round(0xff263b3c,22));header.addView(badge,new LinearLayout.LayoutParams(dp(46),dp(46)));LinearLayout t=column();t.setPadding(dp(10),0,0,0);add(t,text(title,16,INK,true),0,3);add(t,text("● "+status,12,active?TEAL:MUTED,true),0,0);header.addView(t,new LinearLayout.LayoutParams(0,-2,1));add(c,header,0,7);add(c,text(detail,13,MUTED,false),0,7);add(c,button("Administrar",action,false),0,0);add(parent,c,0,8);
     }
     private void inbox(){
-        ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
+        ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Mensajería inteligente",27,INK,true),2,4);add(content,text("Define cómo responder y conserva el control de tus mensajes.",14,MUTED,false),0,12);
         boolean access=notificationAccess()&&automations.inboxEnabled();
         if(drafting){LinearLayout pending=card();add(pending,text("✦  Generando borrador IA",18,INK,true),0,4);add(pending,text("Se solicitó el texto autorizado. No se enviará ninguna respuesta a WhatsApp automáticamente.",13,MUTED,false),0,5);add(pending,button("Descartar resultado",()->{draftEpoch++;notice("Se descartará el resultado. La solicitud ya autorizada puede terminar en el servidor.");},false),0,0);add(content,pending,0,8);}
-        LinearLayout rule=card();add(rule,text("⚡  RESPUESTA AUTOMÁTICA",12,TEAL,true),0,5);add(rule,text(automations.active()?"En funcionamiento":"En pausa",21,INK,true),0,6);
+        LinearLayout rule=card();add(rule,text("RESPUESTA AUTOMÁTICA",12,TEAL,true),0,5);add(rule,text(automations.active()?(automations.meeting()?"Modo reunión activo":"En funcionamiento"):"En pausa",21,INK,true),0,6);
         if(automations.active()){
             add(rule,text(automations.target()+"  •  hasta "+android.text.format.DateFormat.format("HH:mm",automations.expires()),15,TEAL,true),0,5);
             add(rule,text(automations.template(),14,INK,false),0,6);add(rule,button("Detener ahora",()->{automations.stop();show(5);},true),0,6);
-        }else add(rule,text("Selecciona una conversación compatible de la bandeja. Solo se enviará el texto exacto que apruebes, durante el tiempo que elijas.",14,MUTED,false),0,6);
+        }else add(rule,text("Selecciona una conversación compatible de la bandeja. El modo reunión se identifica como asistente y responde solo con el texto que apruebes. No atiende llamadas de voz.",14,MUTED,false),0,6);
         add(rule,text("Acciones entregadas a Android: "+automations.sentCount()+"\n"+automations.lastResult(),12,MUTED,false),4,0);add(content,rule,0,10);
         if(!access){add(content,button("Permitir acceso a notificaciones",this::requestInbox,true),4,8);add(content,text("Sin acceso, Nexora no recibe ni responde mensajes.",13,MUTED,false),0,10);return;}
         LinearLayout privacy=card();add(privacy,text("Aplicaciones permitidas",18,INK,true),0,4);
@@ -483,7 +564,7 @@ public class MainActivity extends Activity {
             if(ReplyDraftPolicy.eligible(e.draftSnapshot(),System.currentTimeMillis())){
                 Button generate=button("✦  Generar borrador con IA",()->draftDialog(e),true);generate.setEnabled(!busy);add(card,generate,2,5);
             }else if(e.canReply)add(card,text("Borrador IA no disponible: requiere un mensaje individual reciente y texto completo.",12,MUTED,false),0,4);
-            if(e.canAutomate)add(card,button("Crear regla para esta conversación",()->ruleDialog(e),true),2,0);
+            if(e.canAutomate){add(card,button("Modo reunión",()->ruleDialog(e,true),true),2,5);add(card,button("Crear regla para esta conversación",()->ruleDialog(e,false),false),2,0);}
             else if(ReplyPolicy.supportedApp(e.pkg))add(card,text("Automático no disponible: Android no identifica de forma inequívoca una conversación individual y su acción de respuesta.",12,MUTED,false),2,0);
             add(content,card,0,9);
         }
@@ -599,17 +680,28 @@ public class MainActivity extends Activity {
                 }).show();
         }));editor.show();
     }
-    private void ruleDialog(NotificationInboxService.Entry e){
-        if(!e.canAutomate){notice("Esta conversación no admite regla automática.");return;}
-        LinearLayout panel=column();panel.setPadding(dp(20),dp(6),dp(20),dp(8));EditText message=field("Hola, ahora mismo no puedo responder. Te escribo luego.","Respuesta automática",false);message.setSingleLine(false);message.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);add(panel,message,0,8);
-        Spinner duration=new Spinner(this);duration.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"15 minutos","1 hora","4 horas"}));add(panel,duration,0,5);
-        new AlertDialog.Builder(this).setTitle("Regla para "+e.title).setMessage("Solo esta conversación individual, mensajes nuevos y máximo una respuesta cada 15 minutos (3 por hora). Nunca grupos ni mensajes antiguos.").setView(panel).setNegativeButton("Cancelar",null).setPositiveButton("Revisar",(d,w)->{
-            String msg=message.getText().toString().trim();int minutes=new int[]{15,60,240}[duration.getSelectedItemPosition()];
-            if(msg.isEmpty()||msg.length()>500){notice("Escribe de 1 a 500 caracteres.");return;}
-            new AlertDialog.Builder(this).setTitle("Activar regla automática").setMessage("Destinatario: "+e.title+" ("+NotificationInboxService.appLabel(e.pkg)+")\nDuración: "+minutes+" minutos\nRespuesta exacta:\n"+msg).setNegativeButton("Cancelar",null).setPositiveButton("Activar",(dd,ww)->{
-                if(!notificationAccess()||!NotificationInboxService.connected()){notice("Se perdió el acceso a notificaciones.");return;}try{automations.enable(e.pkg,e.shortcut,e.sender,e.title,msg,minutes);show(5);notice("Regla activada para mensajes nuevos.");}catch(Exception ex){notice("No se pudo activar la regla.");}
-            }).show();
-        }).show();
+    private void ruleDialog(NotificationInboxService.Entry e,boolean meeting){
+        if(!e.canAutomate||!notificationAccess()||!NotificationInboxService.isCurrentRule(e)){notice("Esta conversación cambió o no admite la regla automática.");show(5);return;}
+        LinearLayout panel=column();panel.setPadding(dp(20),dp(6),dp(20),dp(8));
+        if(meeting)add(panel,text("Inicio fijo: "+ReplyPolicy.MEETING_PREFIX,14,TEAL,true),0,6);
+        EditText message=field(meeting?"Está en una reunión y te responderá cuando esté disponible.":"Hola, ahora mismo no puedo responder. Te escribo luego.","Respuesta automática",false);message.setSingleLine(false);message.setMaxLines(4);message.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);add(panel,message,0,8);
+        Spinner duration=new Spinner(this);duration.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"15 minutos","1 hora","4 horas"}));add(panel,text("Duración",12,MUTED,true),0,3);add(panel,duration,0,5);
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle((meeting?"Modo reunión para ":"Regla para ")+e.title)
+            .setMessage("Solo esta conversación individual, mensajes nuevos y máximo una respuesta cada 15 minutos (3 por hora). Nunca grupos ni mensajes antiguos."+(meeting?" Nexora se identificará como tu asistente; solo texto, no llamadas.":""))
+            .setView(panel).setNegativeButton("Cancelar",null).setPositiveButton("Revisar",null).create();
+        editor.setOnShowListener(d->editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            final String msg;int minutes=new int[]{15,60,240}[duration.getSelectedItemPosition()];
+            try{msg=meeting?ReplyPolicy.meetingTemplate(message.getText().toString()):ReplyDraftPolicy.approvedText(message.getText().toString());}
+            catch(IllegalArgumentException ex){message.setError(ex.getMessage());return;}
+            if(!notificationAccess()||!NotificationInboxService.isCurrentRule(e)){editor.dismiss();notice("La conversación cambió o perdió permiso.");show(5);return;}
+            new AlertDialog.Builder(this).setTitle(meeting?"Activar modo reunión":"Activar regla automática")
+                .setMessage("Destinatario: "+e.title+" ("+NotificationInboxService.appLabel(e.pkg)+")\nDuración: "+minutes+" minutos\nRespuesta exacta:\n"+msg+"\n\nLa regla sustituye cualquier regla temporal activa y puede detenerse en el panel.")
+                .setNegativeButton("Seguir editando",null).setPositiveButton("Activar",(dd,ww)->{
+                    if(!notificationAccess()||!NotificationInboxService.isCurrentRule(e)){editor.dismiss();notice("La conversación cambió o perdió permiso.");show(5);return;}
+                    try{automations.enable(e.pkg,e.shortcut,e.sender,e.title,msg,minutes,meeting);editor.dismiss();show(5);notice(meeting?"Modo reunión activo para esta conversación.":"Regla activada para mensajes nuevos.");}
+                    catch(Exception ex){notice("No se pudo activar la regla.");}
+                }).show();
+        }));editor.show();
     }
     private void torch(boolean enable){
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){pendingTorch=enable;requestPermissions(new String[]{android.Manifest.permission.CAMERA},121);return;}
@@ -617,7 +709,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==121&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)torch(pendingTorch);if(request==122){String id=pendingReminderId;long when=pendingReminderAt;int interval=pendingFollowInterval,repeats=pendingFollowRepeats;pendingReminderId=null;pendingReminderAt=0;pendingFollowInterval=0;pendingFollowRepeats=0;if(id!=null&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)scheduleReminder(id,when,interval,repeats);else notice("No se programó el aviso: permiso de notificaciones no concedido.");}if(request==123&&pendingAlertOptIn){pendingAlertOptIn=false;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)enableSuggestionAlerts();else{notice("Avisos de sugerencias desactivados.");show(8);}}}
     private void settings(){
-        ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
+        ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Tu espacio",28,INK,true),2,4);add(content,text("Personaliza cómo te acompaña Nexora.",14,MUTED,false),0,12);
         LinearLayout account=card();add(account,text("Cuenta y asistente",18,INK,true),0,5);
         add(account,text(config.paired()?(sessionVerified?"Sesión de Nexora verificada":"Cuenta vinculada · aún sin verificar"):"Sin cuenta vinculada",15,config.paired()?TEAL:MUTED,true),0,7);
@@ -629,7 +721,7 @@ public class MainActivity extends Activity {
         Switch voice=new Switch(this);voice.setText("Leer respuestas en voz alta");voice.setTextColor(INK);voice.setChecked(config.speak());add(c,voice,0,8);add(c,button("Guardar preferencias",()->{config.saveProfile(name.getText().toString(),voice.isChecked());notice("Preferencias guardadas.");show(4);},true),4,0);add(content,c,0,10);
         LinearLayout privacy=card();add(privacy,text("Permisos y privacidad",18,INK,true),0,6);add(privacy,text("Las tareas se guardan en el teléfono. Solo las aplicaciones que habilites pueden aportar notificaciones. Únicamente se comparte un mensaje cuando apruebas expresamente generar un borrador IA. Solo una regla temporal de texto fijo puede actuar en segundo plano. No escuchamos en segundo plano.",14,MUTED,false),0,8);
         add(privacy,button("Asistente digital de Android",()->{try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception e){notice("Busca Asistente digital en Ajustes.");}},false),3,0);add(content,privacy,0,10);
-        add(content,text("Nexora Assistant  •  0.8 Preview\nLa vinculación de IA requiere un servicio administrado activo. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
+        add(content,text("Nexora Assistant  •  0.9 Preview\nLa vinculación de IA requiere un servicio administrado activo. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
     }
     private void pairDialog(){
         EditText invite=field("","Código de invitación Nexora",true);

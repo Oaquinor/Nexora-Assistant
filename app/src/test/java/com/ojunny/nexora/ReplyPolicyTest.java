@@ -42,4 +42,19 @@ public class ReplyPolicyTest {
         assertFalse(ReplyPolicy.consentedApp("com.whatsapp",false,chosen));
         assertFalse(ReplyPolicy.consentedApp("unknown.app",true,java.util.Set.of("unknown.app")));
     }
+    @Test public void meetingCommandOnlyOpensTheSetupForExactRequest(){
+        assertEquals("meeting",LocalCommand.parse("Estoy en una reunión.").type());
+        assertEquals("meeting",LocalCommand.parse("modo reunión").type());
+        assertNull(LocalCommand.parse("no quiero el modo reunión"));
+        assertNull(LocalCommand.parse("envía un mensaje a todos porque estoy en una reunión"));
+    }
+    @Test public void meetingAlwaysIdentifiesTheAssistant(){
+        String response=ReplyPolicy.meetingTemplate("Está en una reunión.");
+        assertTrue(ReplyPolicy.identifiedMeetingTemplate(response));
+        assertTrue(response.startsWith(ReplyPolicy.MEETING_PREFIX));
+        assertFalse(ReplyPolicy.identifiedMeetingTemplate("Soy Oliver"));
+        assertFalse(ReplyPolicy.identifiedMeetingTemplate(ReplyPolicy.MEETING_PREFIX));
+        assertThrows(IllegalArgumentException.class,()->ReplyPolicy.meetingTemplate(" "));
+        assertThrows(IllegalArgumentException.class,()->ReplyPolicy.meetingTemplate("x".repeat(500)));
+    }
 }

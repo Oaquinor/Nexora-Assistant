@@ -24,19 +24,21 @@ final class AutomationStore {
         if(reserve(pkg,shortcut,sender,messageTime,group,incoming,replyAvailable))record(Boolean.TRUE.equals(action.apply(message)));
     }}
     boolean active(){return allowedPackage(p.getString("pkg",""))&&System.currentTimeMillis()<p.getLong("expires",0);}
+    boolean meeting(){return active()&&p.getBoolean("meeting",false);}
     String target(){return active()?p.getString("label",""):"";}
     String template(){return active()?p.getString("template",""):"";}
     long expires(){return p.getLong("expires",0);}
     int sentCount(){return p.getInt("sent_count",0);}
     String lastResult(){return p.getString("result","Sin respuestas registradas");}
-    void enable(String pkg,String shortcut,String sender,String label,String template,int minutes){
-        if(!ReplyPolicy.eligible(pkg,shortcut,sender,false,true,true)||template.trim().isEmpty()||template.length()>500||(minutes!=15&&minutes!=60&&minutes!=240))throw new IllegalArgumentException("Regla no válida");
+    void enable(String pkg,String shortcut,String sender,String label,String template,int minutes){enable(pkg,shortcut,sender,label,template,minutes,false);}
+    void enable(String pkg,String shortcut,String sender,String label,String template,int minutes,boolean meeting){
+        if(!ReplyPolicy.eligible(pkg,shortcut,sender,false,true,true)||template.trim().isEmpty()||template.length()>500||(minutes!=15&&minutes!=60&&minutes!=240)||(meeting&&!ReplyPolicy.identifiedMeetingTemplate(template)))throw new IllegalArgumentException("Regla no válida");
         synchronized(LOCK){long now=System.currentTimeMillis();if(!allowedPackage(pkg))throw new IllegalStateException("Autoriza esta aplicación primero");
             // Preserve global dispatch rate across rule changes. New rule cannot reply to existing messages.
-            if(!p.edit().putString("pkg",pkg).putString("shortcut",shortcut).putString("sender",sender).putString("label",label).putString("template",template.trim()).putLong("enabled",now).putLong("expires",now+minutes*ReplyPolicy.MINUTE).commit())throw new IllegalStateException("No se guardó la regla");
+            if(!p.edit().putString("pkg",pkg).putString("shortcut",shortcut).putString("sender",sender).putString("label",label).putString("template",template.trim()).putBoolean("meeting",meeting).putLong("enabled",now).putLong("expires",now+minutes*ReplyPolicy.MINUTE).commit())throw new IllegalStateException("No se guardó la regla");
         }
     }
-    private void removeRule(SharedPreferences.Editor e){e.remove("pkg").remove("shortcut").remove("sender").remove("label").remove("template").remove("enabled").remove("expires");}
+    private void removeRule(SharedPreferences.Editor e){e.remove("pkg").remove("shortcut").remove("sender").remove("label").remove("template").remove("meeting").remove("enabled").remove("expires");}
     void stop(){synchronized(LOCK){SharedPreferences.Editor e=p.edit();removeRule(e);e.commit();}}
     boolean reserve(String pkg,String shortcut,String sender,long messageTime,boolean group,boolean incoming,boolean replyAvailable){
         synchronized(LOCK){long now=System.currentTimeMillis();if(!allowedPackage(pkg))return false;
