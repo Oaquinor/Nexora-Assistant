@@ -21,12 +21,20 @@ def wait_notice(title):
         time.sleep(10)
     ui.shot("followup-failure");raise AssertionError("No actual Android notification: "+title)
 def tap_action(label):
-    ui.adb("shell","cmd","statusbar","expand-notifications");time.sleep(1)
-    root=ui.dump()
-    if not any(n.get("text","").casefold()==label.casefold() for n in root.iter("node")):
-        ui.adb("shell","input","swipe","360","420","360","850","400");time.sleep(.5)
-    ui.choose(label)
-    ui.adb("shell","cmd","statusbar","collapse")
+    # Do not toggle the shade while it is already open: SystemUI can race the
+    # collapse/expand commands. Verify its exact action is present before tapping.
+    for _ in range(5):
+        root=ui.dump()
+        if any(n.get("text","").casefold()==label.casefold() for n in root.iter("node")):
+            ui.choose(label)
+            ui.adb("shell","cmd","statusbar","collapse");time.sleep(1)
+            return
+        if any(n.get("text","") in ("Seguimiento de Nexora","Recordatorio de Nexora") for n in root.iter("node")):
+            ui.adb("shell","input","swipe","360","420","360","850","400")
+        else:
+            ui.adb("shell","cmd","statusbar","expand-notifications")
+        time.sleep(2)
+    ui.shot("followup-action-unavailable");raise AssertionError("Notification action unavailable: "+label)
 def main():
     assert os.environ.get("CI")=="true" and os.environ.get("GITHUB_ACTIONS")=="true"
     assert ui.adb("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
@@ -46,7 +54,7 @@ def main():
     ui.adb("shell","input","keyevent","3")
     wait_notice("Recordatorio de Nexora")
     wait_notice("Seguimiento de Nexora")
-    ui.adb("shell","cmd","statusbar","expand-notifications");time.sleep(1);ui.shot("followup-02-repeticion-real");ui.adb("shell","cmd","statusbar","collapse")
+    ui.adb("shell","cmd","statusbar","expand-notifications");time.sleep(1);ui.shot("followup-02-repeticion-real")
     tap_action("Posponer 1 min")
     ui.launch();ui.choose("Mi día");ui.contains_scroll("Pospuesto desde notificación");ui.contains_scroll("2 de 3 repeticiones disponibles");ui.shot("followup-03-pospuesto")
     ui.adb("shell","input","keyevent","3");wait_notice("Recordatorio de Nexora")
