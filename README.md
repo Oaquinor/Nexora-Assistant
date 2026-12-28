@@ -1,6 +1,6 @@
 # Nexora Assistant
 
-**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Preview 0.7 para pruebas privadas.
+**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Preview 0.8 para pruebas privadas.
 
 ## Lo que incluye
 - Asistente conversacional con texto, dictado por el reconocedor de voz de Android (según disponibilidad del dispositivo) y lectura TTS.
@@ -63,3 +63,6 @@ Prueba del Gateway real con proveedor sintético: [informe QA del 28 de diciembr
 En **Flujos → Mensajería inteligente**, elige una notificación individual de WhatsApp/Business compatible y reciente (Android 11+). Nexora permite seleccionar el agente manual o automático, introducir tono y contexto opcionales, revisar exactamente el texto que se compartirá y solicitar un borrador a través del bridge privado. Se puede editar, cancelar o confirmar el envío; se verifica nuevamente el mensaje activo y el permiso antes de compartir y enviar. No se consulta el historial, no se usan reglas de plantilla para construir el borrador y no se envía nada sin revisión. Si la identidad, el contenido o el permiso cambian, se descarta la revisión.
 
 El endpoint nuevo se habilita sólo para agentes de texto explícitamente autorizados por el operador, según [piloto privado](docs/PRIVATE-PILOT.md). Las respuestas distintas y la abstención fueron probadas con un proveedor local sintético por medio del Gateway real; no representan calidad de un modelo real ni recepción real de WhatsApp. La automatización de texto fijo de 0.3 sigue siendo independiente. La 0.7 no ofrece respuestas dinámicas desatendidas.
+
+### 0.8 Preview — asistencia proactiva local
+En **Mi día → Configurar seguimiento**, Nexora ofrece avisos personales y hasta dos o tres repeticiones acotadas (cada 15 o 60 minutos), con botones de Android para posponer y dar por terminada la tarea. Se puede pausar el seguimiento y establecer silencio. Los avisos son aproximados y su emisión no significa lectura. En **Asistente proactivo** se sugieren pendientes sin fecha o todavía abiertos; una opción separada permite detectar solicitudes explícitas de notificaciones recientes de aplicaciones previamente permitidas, presentar una propuesta revisable y, si se autoriza, emitir un aviso genérico limitado. No se crean tareas ni se ejecutan acciones para terceros sin aprobación. No usa cuota de IA para estas funciones locales. Consulta [alcance, controles y pruebas](docs/ANDROID-PROACTIVE.md) y [benchmark internacional](docs/MARKET-AND-ROADMAP.md).

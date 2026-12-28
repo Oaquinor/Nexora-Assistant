@@ -41,10 +41,10 @@ public final class NotificationInboxService extends NotificationListenerService 
     }
     @Override public void onListenerDisconnected(){
         synchronized(LOCK){instance=null;INBOX.clear();}
-        new AutomationStore(this).stop();
+        new AutomationStore(this).stop();ProactiveAlertManager.cancel(this);
         super.onListenerDisconnected();
     }
-    @Override public void onDestroy(){synchronized(LOCK){if(instance==this){instance=null;INBOX.clear();}}new AutomationStore(this).stop();super.onDestroy();}
+    @Override public void onDestroy(){synchronized(LOCK){if(instance==this){instance=null;INBOX.clear();}}new AutomationStore(this).stop();ProactiveAlertManager.cancel(this);super.onDestroy();}
     static void refreshActive(){NotificationInboxService s; synchronized(LOCK){s=instance;}if(s!=null)s.refresh();}
     private void refresh(){
         if(!new AutomationStore(this).inboxEnabled()){clear();return;}
@@ -52,10 +52,10 @@ public final class NotificationInboxService extends NotificationListenerService 
     }
     @Override public void onNotificationPosted(StatusBarNotification sbn){try{
         AutomationStore store=new AutomationStore(this);if(!store.inboxEnabled())return;
-        Entry entry=save(sbn);if(entry==null||!entry.canAutomate)return;
+        Entry entry=save(sbn);if(entry==null)return;try{ProactiveAlertManager.onPosted(this,entry);}catch(RuntimeException ignored){}if(!entry.canAutomate)return;
         store.dispatchAuto(entry.pkg,entry.shortcut,entry.sender,entry.time,entry.group,entry.incoming,entry.canReply,message->dispatch(entry,message));
     }catch(RuntimeException ignored){/* fail closed; no automatic retry */}}
-    @Override public void onNotificationRemoved(StatusBarNotification sbn){synchronized(LOCK){INBOX.remove(sbn.getKey());}}
+    @Override public void onNotificationRemoved(StatusBarNotification sbn){synchronized(LOCK){INBOX.remove(sbn.getKey());}ProactiveAlertManager.removed(this,sbn.getKey());}
     private Entry save(StatusBarNotification sbn){
         if(!new AutomationStore(this).allowedPackage(sbn.getPackageName())||sbn.getNotification()==null)return null;
         Notification n=sbn.getNotification();
@@ -114,6 +114,13 @@ public final class NotificationInboxService extends NotificationListenerService 
         if(!store.allowedPackage(reviewed.pkg)||store.active())return false;
         Entry current=s.resolve(reviewed);
         return current!=null&&ReplyDraftPolicy.matches(reviewed.draftSnapshot(),current.draftSnapshot(),System.currentTimeMillis());
+    }
+    /** Optional local task hints only; ensure the active, allowed text has not changed. */
+    static boolean isCurrentHint(Entry reviewed){
+        NotificationInboxService s;synchronized(LOCK){s=instance;}
+        if(s==null||reviewed==null||!new AutomationStore(s).allowedPackage(reviewed.pkg))return false;
+        Entry current=s.resolve(reviewed);
+        return current!=null&&reviewed.pkg.equals(current.pkg)&&reviewed.key.equals(current.key)&&reviewed.time==current.time&&reviewed.text.equals(current.text)&&Objects.equals(reviewed.shortcut,current.shortcut)&&Objects.equals(reviewed.sender,current.sender);
     }
     static boolean draftReply(Entry reviewed,String message){
         NotificationInboxService s;synchronized(LOCK){s=instance;}

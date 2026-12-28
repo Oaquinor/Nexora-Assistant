@@ -1,4 +1,6 @@
 plugins { id 'com.android.application' }
+def fastFollowupQa=providers.gradleProperty('nexoraFastFollowupQa').orElse('false').get() == 'true'
+if(fastFollowupQa && (System.getenv('CI')!='true' || System.getenv('GITHUB_ACTIONS')!='true')) throw new GradleException('Fast follow-up APK is CI-only')
 android {
     namespace 'com.ojunny.nexora'
     compileSdk 35
@@ -6,10 +8,11 @@ android {
         applicationId 'com.ojunny.nexora'
         minSdk 26
         targetSdk 35
-        versionCode 7
-        versionName "0.7.0-preview"
+        versionCode 8
+        versionName "0.8.0-preview"
+        buildConfigField "boolean", "FAST_FOLLOWUP_QA", fastFollowupQa.toString()
     }
-    buildTypes { debug { applicationIdSuffix ".preview07" } }
+    buildTypes { debug { applicationIdSuffix = fastFollowupQa ? ".preview08qa" : ".preview08" } }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

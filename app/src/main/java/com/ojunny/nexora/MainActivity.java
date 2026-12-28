@@ -22,7 +22,7 @@ public class MainActivity extends Activity {
     private static final int BG=0xff0a1020,PANEL=0xff18243c,MUTED=0xffa8b7d0,INK=0xfff4f7ff,ACCENT=0xffb5a8ff,TEAL=0xff67e7ce,SEND=91;
     private JSONArray modelCatalog=new JSONArray(); private boolean catalogLoading=false; private String catalogStatus="",lastRoute="";
     private RoutineStore routines; private RoutinePolicy.Run routineRun; private RoutineStore.Routine runningRoutine; private String runResult="";
-    private ReminderManager reminders; private String pendingReminderId; private long pendingReminderAt;
+    private ReminderManager reminders; private ProactiveStore proactive; private String pendingReminderId; private long pendingReminderAt; private int pendingFollowInterval,pendingFollowRepeats;private boolean pendingAlertOptIn;
     private SecureConfig config; private TaskStore tasks; private AutomationStore automations; private boolean pendingTorch; private boolean sessionVerified=false; private LinearLayout root,body,chatRows; private ScrollView chatScroll;
     private EditText input; private TextView connection; private Button send;
     private final ArrayList<Message> history=new ArrayList<>();
@@ -30,14 +30,14 @@ public class MainActivity extends Activity {
     private TextToSpeech tts; private boolean ttsReady=false,busy=false,drafting=false; private int screen=0,requestGeneration=0; private volatile int draftEpoch=0;
     private static final class Message { private final String role,text; Message(String r,String t){role=r;text=t;} String role(){return role;} String text(){return text;} }
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);config=new SecureConfig(this);tasks=new TaskStore(this);automations=new AutomationStore(this);routines=new RoutineStore(this);registerShortcuts();reminders=new ReminderManager(this);reminders.restore();
+        super.onCreate(state);config=new SecureConfig(this);tasks=new TaskStore(this);automations=new AutomationStore(this);routines=new RoutineStore(this);registerShortcuts();reminders=new ReminderManager(this);proactive=new ProactiveStore(this);reminders.restore();
         tts=new TextToSpeech(this,status->{if(status==TextToSpeech.SUCCESS&&tts!=null){ttsReady=true;tts.setLanguage(new Locale("es","DO"));}});
-        show(ReminderManager.OPEN.equals(getIntent().getAction())?2:"com.ojunny.nexora.OPEN_ROUTINES".equals(getIntent().getAction())?7:0);
+        show(ReminderManager.OPEN.equals(getIntent().getAction())?2:ProactiveAlertManager.OPEN.equals(getIntent().getAction())?8:"com.ojunny.nexora.OPEN_ROUTINES".equals(getIntent().getAction())?7:0);
         if(Intent.ACTION_ASSIST.equals(getIntent().getAction()))root.post(this::listen);
     }
-    @Override protected void onResume(){super.onResume();if(root!=null&&(screen==2||screen==7)){show(screen);}else if(root!=null&&(screen==1||screen==3||screen==4||screen==5)){if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();}else if(automations.inboxEnabled())NotificationInboxService.refreshActive();show(screen);}}
+    @Override protected void onResume(){super.onResume();if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();proactive.setAlerts(false);}if(root!=null&&(screen==2||screen==7||screen==8)){if(screen==2||screen==8)reminders.restore();show(screen);}else if(root!=null&&(screen==1||screen==3||screen==4||screen==5)){if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();}else if(automations.inboxEnabled())NotificationInboxService.refreshActive();show(screen);}}
     @Override protected void onStop(){draftEpoch++;if(routineRun!=null&&routineRun.active()){routineRun.stop();runResult="Rutina detenida al dejar Nexora en segundo plano.";}super.onStop();}
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if("com.ojunny.nexora.OPEN_ROUTINES".equals(intent.getAction())){show(7);return;}if(ReminderManager.OPEN.equals(intent.getAction())){show(2);return;}if(Intent.ACTION_ASSIST.equals(intent.getAction())){show(0);root.post(this::listen);}}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(ProactiveAlertManager.OPEN.equals(intent.getAction())){show(8);return;}if("com.ojunny.nexora.OPEN_ROUTINES".equals(intent.getAction())){show(7);return;}if(ReminderManager.OPEN.equals(intent.getAction())){show(2);return;}if(Intent.ACTION_ASSIST.equals(intent.getAction())){show(0);root.post(this::listen);}}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable round(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
@@ -60,10 +60,10 @@ public class MainActivity extends Activity {
         add(root,header,0,12);
         connection=text(sessionVerified?"●  Sesión verificada":config.paired()?"●  Sesión vinculada · por verificar":"●  Modo local  •  sin cuenta vinculada",12,sessionVerified?TEAL:MUTED,true);add(root,connection,0,11);
         body=column();root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        if(target==0)chat();else if(target==1)actions();else if(target==2)taskPage();else if(target==3)connections();else if(target==4)settings();else if(target==6)modelPanel();else if(target==7)routinePage();else inbox();
+        if(target==0)chat();else if(target==1)actions();else if(target==2)taskPage();else if(target==3)connections();else if(target==4)settings();else if(target==6)modelPanel();else if(target==7)routinePage();else if(target==8)proactivePage();else inbox();
         LinearLayout nav=row();String[] tabs={"✦\nInicio","▦\nFlujos","☷\nMi día","◉\nConexiones"};
         nav.setBackground(round(0xff101a2e,24));nav.setPadding(dp(4),dp(4),dp(4),dp(4));
-        for(int k=0;k<4;k++){final int n=k;boolean selected=k==target||(k==1&&(target==5||target==7))||(k==3&&(target==4||target==6));Button b=button(tabs[k],()->show(n),false);b.setTextSize(11);b.setTextColor(selected?TEAL:MUTED);b.setBackground(round(selected?0xff263e48:0xff101a2e,18));b.setPadding(dp(2),dp(8),dp(2),dp(8));b.setContentDescription(tabs[k].substring(2));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(56),1);p.setMargins(dp(2),0,dp(2),0);nav.addView(b,p);}
+        for(int k=0;k<4;k++){final int n=k;boolean selected=k==target||(k==1&&(target==5||target==7))||(k==3&&(target==4||target==6))||(k==2&&target==8);Button b=button(tabs[k],()->show(n),false);b.setTextSize(11);b.setTextColor(selected?TEAL:MUTED);b.setBackground(round(selected?0xff263e48:0xff101a2e,18));b.setPadding(dp(2),dp(8),dp(2),dp(8));b.setContentDescription(tabs[k].substring(2));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(56),1);p.setMargins(dp(2),0,dp(2),0);nav.addView(b,p);}
         add(root,nav,8,0);setContentView(root);root.requestApplyInsets();
     }
     private void chat(){
@@ -237,34 +237,125 @@ public class MainActivity extends Activity {
         ArrayList<TaskStore.Task> list=tasks.read();int done=0;for(TaskStore.Task t:list)if(t.done)done++;
         add(content,text("Mi día",28,INK,true),1,4);add(content,text("Un espacio para lo que realmente importa.",14,MUTED,false),0,12);
         LinearLayout summary=card();add(summary,text("TU PROGRESO",11,TEAL,true),0,6);add(summary,text(done+" de "+list.size()+" tareas",24,INK,true),0,7);
-        ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(Math.max(1,list.size()));bar.setProgress(done);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(TEAL));add(summary,bar,4,4);add(summary,text("Se guardan en este dispositivo, incluso sin internet.",12,MUTED,false),4,0);add(content,summary,0,12);
+        ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(Math.max(1,list.size()));bar.setProgress(done);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(TEAL));add(summary,bar,4,4);add(summary,text("Se guardan en este dispositivo, incluso sin internet.",12,MUTED,false),4,0);add(content,summary,0,8);
+        add(content,button("Asistente proactivo",()->show(8),false),0,7);
         add(content,button("＋  Nueva tarea",this::newTask,true),0,12);
         if(list.isEmpty())add(content,text("Todavía no hay tareas. Añade lo primero que quieres hacer hoy.",15,MUTED,false),6,10);
-        for(TaskStore.Task t:list){LinearLayout c=card();CheckBox check=new CheckBox(this);check.setText(t.title);check.setTextSize(16);check.setTextColor(t.done?MUTED:INK);check.setChecked(t.done);check.setOnCheckedChangeListener((b,v)->{if(v)reminders.cancel(t.id);tasks.toggle(t.id);show(2);});add(c,check,0,4);LinearLayout r=row();Button calendar=button("Agendar",()->confirm(new LocalCommand("event",t.title)),false);Button del=button("Eliminar",()->new AlertDialog.Builder(this).setTitle("Eliminar tarea").setMessage(t.title).setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",(d,w)->{reminders.cancel(t.id);tasks.remove(t.id);show(2);}).show(),false);r.addView(calendar,new LinearLayout.LayoutParams(0,-2,1));r.addView(del,new LinearLayout.LayoutParams(0,-2,1));add(c,r,0,0);String reminderLabel=reminders.label(t.id);if(!reminderLabel.isEmpty())add(c,text(reminderLabel,13,MUTED,false),5,2);if(!t.done){add(c,button(reminders.at(t.id)>0?"Cambiar recordatorio":"Programar recordatorio",()->reminderDialog(t),false),4,0);if(reminders.at(t.id)>0)add(c,button("Cancelar recordatorio",()->{reminders.cancel(t.id);show(2);},false),2,0);}add(content,c,0,8);}
+        for(TaskStore.Task t:list){LinearLayout c=card();CheckBox check=new CheckBox(this);check.setText(t.title);check.setTextSize(16);check.setTextColor(t.done?MUTED:INK);check.setChecked(t.done);check.setOnCheckedChangeListener((b,v)->{if(v){if(tasks.complete(t.id))reminders.completeFromUi(t.id);}else tasks.toggle(t.id);show(2);});add(c,check,0,4);LinearLayout r=row();Button calendar=button("Agendar",()->confirm(new LocalCommand("event",t.title)),false);Button del=button("Eliminar",()->new AlertDialog.Builder(this).setTitle("Eliminar tarea").setMessage(t.title).setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",(d,w)->{reminders.cancel(t.id);proactive.forget(t.id);tasks.remove(t.id);show(2);}).show(),false);r.addView(calendar,new LinearLayout.LayoutParams(0,-2,1));r.addView(del,new LinearLayout.LayoutParams(0,-2,1));add(c,r,0,0);String reminderLabel=reminders.label(t.id);if(!reminderLabel.isEmpty())add(c,text(reminderLabel,13,MUTED,false),5,2);if(!t.done){add(c,button(reminders.at(t.id)>0?"Cambiar recordatorio":"Programar recordatorio",()->reminderDialog(t),false),4,0);if(reminders.at(t.id)>0)add(c,button("Cancelar recordatorio",()->{reminders.cancelReminder(t.id);proactive.defer(t.id);show(2);},false),2,0);add(c,button("Configurar seguimiento",()->followUpDialog(t),false),3,0);}if(!reminders.historyLabel(t.id).isEmpty())add(c,button("Ver actividad de avisos",()->new AlertDialog.Builder(this).setTitle("Actividad local de avisos").setMessage(reminders.historyLabel(t.id)+"\n\nEmitido a Android no significa que se haya leído. Se guardan los últimos ocho eventos.").setPositiveButton("Cerrar",null).show(),false),3,0);add(content,c,0,8);}
+    }
+    private void proactivePage(){
+        ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
+        add(content,text("Asistente proactivo",27,INK,true),2,4);
+        add(content,text("Te ayuda a recordar y a descubrir posibles pendientes sin gastar IA ni decidir por ti.",14,MUTED,false),0,10);
+        LinearLayout controls=card();add(controls,text("SEGUIMIENTOS",11,TEAL,true),0,5);
+        add(controls,text(reminders.paused()?"Repeticiones en pausa":"Repeticiones habilitadas",19,INK,true),0,4);
+        add(controls,text("Solo repite tareas que tú configures, hasta el límite elegido. La pausa y el silencio afectan repeticiones, no avisos únicos que solicites expresamente.",13,MUTED,false),0,6);
+        add(controls,button(reminders.paused()?"Reanudar seguimientos":"Pausar seguimientos",()->{if(reminders.setPaused(!reminders.paused()))show(8);else notice("No se guardó la preferencia.");},true),0,6);
+        add(controls,text(reminders.quietEnabled()?"Silencio: "+minuteLabel(reminders.quietStart())+" – "+minuteLabel(reminders.quietEnd()):"Silencio desactivado",13,MUTED,true),0,4);
+        add(controls,button("Configurar horario de silencio",this::quietDialog,false),0,0);add(content,controls,0,12);
+        add(content,text("PENDIENTES QUE MERECEN TU ATENCIÓN",11,TEAL,true),0,6);
+        List<TaskStore.Task> pending=tasks.read();long now=System.currentTimeMillis();int shown=0;
+        // Show overdue tasks first; never notify people or create a task in response to the proposed hint.
+        pending.sort((a,b)->Boolean.compare(reminders.at(b.id)>0&&reminders.at(b.id)<=now,reminders.at(a.id)>0&&reminders.at(a.id)<=now));
+        for(TaskStore.Task t:pending){
+            String reason=ProactivePolicy.localReason(!t.done,reminders.at(t.id),reminders.last(t.id),reminders.state(t.id),now,proactive.dismissedUntil(t.id));
+            if(reason.isEmpty()||shown>=3)continue;shown++;
+            LinearLayout c=card();add(c,text(t.title,17,INK,true),0,4);add(c,text(reason,13,MUTED,false),0,6);
+            add(c,button("Programar aviso",()->reminderDialog(t),true),0,5);
+            add(c,button("Posponer sugerencia 24h",()->{if(proactive.defer(t.id))show(8);else notice("No se pudo guardar.");},false),0,0);add(content,c,0,8);
+        }
+        if(shown==0)add(content,text("No hay sugerencias de tareas pendientes ahora.",14,MUTED,false),1,10);
+        LinearLayout detection=card();add(detection,text("POSIBLES TAREAS EN MENSAJES",11,TEAL,true),0,5);
+        Switch detect=new Switch(this);detect.setText("Detectar posibles tareas");detect.setTextColor(INK);detect.setChecked(proactive.detection());add(detection,detect,0,5);
+        detect.setOnCheckedChangeListener((v,enabled)->{
+            if(!enabled){proactive.setDetection(false);show(8);return;}
+            new AlertDialog.Builder(this).setTitle("Detección local y voluntaria").setMessage("Nexora revisa únicamente textos de notificaciones activas de las apps que permitiste. Las propuestas se muestran en este panel; los avisos de nuevas sugerencias se activan por separado. Busca solicitudes explícitas como «recuerda enviar el informe». No usa IA, no transmite ni guarda mensajes, no crea tareas ni envía respuestas por sí sola.").setNegativeButton("Cancelar",(d,w)->show(8)).setPositiveButton("Activar detección",(d,w)->{if(proactive.setDetection(true))show(8);else notice("No se guardó la preferencia.");}).setOnCancelListener(d->show(8)).show();
+        });
+        add(detection,text("Las propuestas nacen de frases explícitas y son orientativas. Tú decides qué guardar. Las descartadas se ocultan durante esta sesión.",13,MUTED,false),0,6);
+        Switch alerts=new Switch(this);alerts.setText("Avisarme de nuevas sugerencias");alerts.setTextColor(INK);alerts.setEnabled(proactive.detection());alerts.setChecked(proactive.alerts());add(detection,alerts,0,5);
+        alerts.setOnCheckedChangeListener((v,enabled)->{
+            if(!enabled){proactive.setAlerts(false);show(8);return;}
+            new AlertDialog.Builder(this).setTitle("Avisos proactivos voluntarios").setMessage("Si llega una notificación nueva de una app permitida con una solicitud explícita, Nexora puede avisarte de forma genérica. Máximo uno cada dos horas y tres por 24 horas. Respeta pausa y silencio. No muestra remitente ni texto, no crea tareas, no envía mensajes ni usa IA.").setNegativeButton("Cancelar",(d,w)->show(8)).setPositiveButton("Activar avisos",(d,w)->enableSuggestionAlerts()).setOnCancelListener(d->show(8)).show();
+        });
+        add(detection,text(proactive.alerts()?"Avisos genéricos activados · si Android los permite; máx. 3 por 24 h":"Avisos de sugerencias desactivados",12,MUTED,false),0,4);
+        if(proactive.detection()&&(!notificationAccess()||!automations.inboxEnabled())){
+            add(detection,text("No hay acceso a notificaciones autorizado.",13,MUTED,false),0,4);add(detection,button("Administrar permisos",()->show(5),false),0,0);
+        }
+        add(content,detection,8,8);
+        int count=0;Set<String> proposed=new HashSet<>();
+        if(proactive.detection()&&notificationAccess()&&automations.inboxEnabled()&&NotificationInboxService.connected()){
+            NotificationInboxService.refreshActive();
+            for(NotificationInboxService.Entry entry:NotificationInboxService.snapshot()){
+                if(count>=3)break;
+                ProactivePolicy.Hint hint=ProactivePolicy.detect(entry.text,entry.time,now,automations.allowedPackage(entry.pkg));
+                if(hint==null||proactive.noticeDismissed(entry.pkg,entry.text)||!proposed.add(ProactivePolicy.normalize(hint.task()))||duplicateTask(hint.task())||!NotificationInboxService.isCurrentHint(entry))continue;
+                count++;LinearLayout c=card();add(c,text("PROPUESTA · "+NotificationInboxService.appLabel(entry.pkg),11,ACCENT,true),0,5);
+                add(c,text(hint.task(),17,INK,true),0,5);add(c,text(hint.reason()+" No es una orden ni una acción automática.",13,MUTED,false),0,6);
+                add(c,button("Aceptar propuesta",()->acceptHint(entry,hint),true),0,5);
+                add(c,button("Descartar propuesta",()->{proactive.dismissNotice(entry.pkg,entry.text);show(8);},false),0,0);add(content,c,0,8);
+            }
+            if(count==0)add(content,text("No se detectaron solicitudes explícitas nuevas en los avisos permitidos.",13,MUTED,false),0,8);
+        }
+        add(content,button("Volver a Mi día",()->show(2),false),6,10);
+    }
+    private void enableSuggestionAlerts(){
+        if(!proactive.detection()){notice("Activa primero la detección.");show(8);return;}
+        if(!notificationAccess()||!automations.inboxEnabled()){notice("Autoriza las aplicaciones desde la bandeja para recibir nuevas sugerencias.");show(8);return;}
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){pendingAlertOptIn=true;requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},123);return;}
+        if(proactive.setAlerts(true))show(8);else notice("No se guardó la preferencia.");
+    }
+    private boolean duplicateTask(String name){String key=ProactivePolicy.normalize(name);for(TaskStore.Task t:tasks.read())if(!t.done&&ProactivePolicy.normalize(t.title).equals(key))return true;return false;}
+    private void acceptHint(NotificationInboxService.Entry entry,ProactivePolicy.Hint hint){
+        if(!proactive.detection()||!notificationAccess()||!automations.allowedPackage(entry.pkg)||!NotificationInboxService.isCurrentHint(entry)){notice("El aviso cambió o ya no está autorizado.");show(8);return;}
+        EditText title=field(hint.task(),"Nombre de la tarea",false);title.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);title.setSingleLine(false);title.setMaxLines(4);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Crear tarea local").setMessage("Solo se guardará el texto que apruebes en Mi día. No habrá envío, fecha automática ni acción externa.").setView(title).setNegativeButton("Cancelar",null).setPositiveButton("Guardar tarea",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!proactive.detection()||!notificationAccess()||!automations.allowedPackage(entry.pkg)||!NotificationInboxService.isCurrentHint(entry)){dialog.dismiss();notice("El aviso cambió o ya no está autorizado.");show(8);return;}
+            String finalTitle=title.getText().toString();if(duplicateTask(finalTitle)){title.setError("Ya tienes una tarea pendiente con este texto.");return;}
+            try{tasks.add(finalTitle);proactive.dismissNotice(entry.pkg,entry.text);dialog.dismiss();notice("Tarea guardada en Mi día");show(8);}
+            catch(RuntimeException ex){title.setError(ex.getMessage());}
+        }));dialog.show();
+    }
+    private String minuteLabel(int minute){return String.format(Locale.ROOT,"%02d:%02d",minute/60,minute%60);}
+    private void quietDialog(){
+        LinearLayout panel=column();panel.setPadding(dp(20),dp(8),dp(20),dp(10));int[] times={reminders.quietStart(),reminders.quietEnd()};
+        Switch enabled=new Switch(this);enabled.setText("Silencio para repeticiones");enabled.setTextColor(INK);enabled.setChecked(reminders.quietEnabled());add(panel,enabled,0,8);
+        Button start=button("Desde "+minuteLabel(times[0]),()->{},false),end=button("Hasta "+minuteLabel(times[1]),()->{},false);
+        start.setOnClickListener(v->new TimePickerDialog(this,(view,h,m)->{times[0]=h*60+m;start.setText("Desde "+minuteLabel(times[0]));},times[0]/60,times[0]%60,true).show());
+        end.setOnClickListener(v->new TimePickerDialog(this,(view,h,m)->{times[1]=h*60+m;end.setText("Hasta "+minuteLabel(times[1]));},times[1]/60,times[1]%60,true).show());
+        add(panel,start,0,5);add(panel,end,0,5);add(panel,text("En horario de silencio se pospone la siguiente repetición, sin acumular avisos. Hora local del teléfono.",13,MUTED,false),0,4);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Horario de silencio").setView(panel).setNegativeButton("Cancelar",null).setPositiveButton("Guardar horario",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(reminders.setQuiet(enabled.isChecked(),times[0],times[1])){dialog.dismiss();show(8);}else notice("Selecciona horas distintas o desactiva el silencio.");}));dialog.show();
     }
     private void newTask(){EditText e=field("","Ej. Revisar pendientes",false);e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);new AlertDialog.Builder(this).setTitle("Nueva tarea").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Guardar",(d,w)->{try{tasks.add(e.getText().toString());show(2);}catch(Exception ex){notice(ex.getMessage());}}).show();}
-    private void reminderDialog(TaskStore.Task t){
+    private void followUpDialog(TaskStore.Task t){
+        String[] choices=ReminderManager.fastQa()?new String[]{"Cada 15 min · 2 repeticiones","Cada 15 min · 3 repeticiones","Cada 60 min · 2 repeticiones","Cada 60 min · 3 repeticiones","Cada 1 min · 2 repeticiones (QA)","Cada 1 min · 3 repeticiones (QA)"}:
+                new String[]{"Cada 15 min · 2 repeticiones","Cada 15 min · 3 repeticiones","Cada 60 min · 2 repeticiones","Cada 60 min · 3 repeticiones"};
+        new AlertDialog.Builder(this).setTitle("Seguimiento personal").setItems(choices,(d,i)->reminderDialog(t,new int[]{15,15,60,60,1,1}[i],new int[]{2,3,2,3,2,3}[i])).setNegativeButton("Cancelar",null).show();
+    }
+    private void reminderDialog(TaskStore.Task t){reminderDialog(t,0,0);}
+    private void reminderDialog(TaskStore.Task t,int followInterval,int followRepeats){
         new AlertDialog.Builder(this).setTitle("Programar recordatorio").setItems(new String[]{"En 1 minuto","En 15 minutos","En 1 hora","Elegir fecha y hora"},(d,i)->{
-            if(i<3){long[] mins={1,15,60};confirmReminder(t,System.currentTimeMillis()+mins[i]*60000L);return;}
+            if(i<3){long[] mins={1,15,60};confirmReminder(t,System.currentTimeMillis()+mins[i]*60000L,followInterval,followRepeats);return;}
             Calendar now=Calendar.getInstance();
             DatePickerDialog date=new DatePickerDialog(this,(view,y,m,day)->{
-                TimePickerDialog time=new TimePickerDialog(this,(v,h,min)->{Calendar when=Calendar.getInstance();when.clear();when.set(y,m,day,h,min);confirmReminder(t,when.getTimeInMillis());},now.get(Calendar.HOUR_OF_DAY),now.get(Calendar.MINUTE),android.text.format.DateFormat.is24HourFormat(this));time.show();
+                TimePickerDialog time=new TimePickerDialog(this,(v,h,min)->{Calendar when=Calendar.getInstance();when.clear();when.set(y,m,day,h,min);confirmReminder(t,when.getTimeInMillis(),followInterval,followRepeats);},now.get(Calendar.HOUR_OF_DAY),now.get(Calendar.MINUTE),android.text.format.DateFormat.is24HourFormat(this));time.show();
             },now.get(Calendar.YEAR),now.get(Calendar.MONTH),now.get(Calendar.DAY_OF_MONTH));
             date.getDatePicker().setMinDate(System.currentTimeMillis()-1000);date.show();
         }).setNegativeButton("Cancelar",null).show();
     }
-    private void confirmReminder(TaskStore.Task t,long when){
+    private void confirmReminder(TaskStore.Task t,long when,int followInterval,int followRepeats){
         if(!ReminderPolicy.validSchedule(when,System.currentTimeMillis())){notice("Selecciona una hora futura, dentro del próximo año.");return;}
-        new AlertDialog.Builder(this).setTitle("Confirmar aviso personal").setMessage(t.title+"\n"+java.text.DateFormat.getDateTimeInstance().format(new Date(when))+"\n\nAndroid puede retrasar el aviso. No se enviará ningún mensaje a otras personas.").setNegativeButton("Cancelar",null).setPositiveButton("Programar",(d,w)->scheduleReminder(t.id,when)).show();
+        new AlertDialog.Builder(this).setTitle("Confirmar aviso personal").setMessage(t.title+"\n"+java.text.DateFormat.getDateTimeInstance().format(new Date(when))+(followInterval>0?"\n\nSi sigue pendiente, hasta "+followRepeats+" repeticiones cada "+followInterval+" min después del primer aviso. Se respeta el silencio y la pausa global.":"\n\nUn solo aviso, sin repeticiones automáticas.")+"\nAndroid puede retrasar los avisos. No se enviará ningún mensaje a otras personas.").setNegativeButton("Cancelar",null).setPositiveButton("Programar",(d,w)->scheduleReminder(t.id,when,followInterval,followRepeats)).show();
     }
-    private void scheduleReminder(String id,long when){
+    private void scheduleReminder(String id,long when,int followInterval,int followRepeats){
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
-            pendingReminderId=id;pendingReminderAt=when;requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},122);return;
+            pendingReminderId=id;pendingReminderAt=when;pendingFollowInterval=followInterval;pendingFollowRepeats=followRepeats;requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},122);return;
         }
         if(!reminders.allowed()){
             new AlertDialog.Builder(this).setTitle("Notificaciones desactivadas").setMessage("Activa las notificaciones de Nexora en Android y vuelve a programar el aviso.").setNegativeButton("Cancelar",null).setPositiveButton("Ajustes",(d,w)->startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()))).show();return;
         }
-        if(reminders.schedule(id,when)){notice("Recordatorio programado");show(2);}else notice("No se programó el aviso. Comprueba la hora y vuelve a intentarlo.");
+        if(reminders.schedule(id,when,followInterval,followRepeats)){proactive.forget(id);notice(followInterval>0?"Seguimiento programado":"Recordatorio programado");show(2);}else notice("No se programó el aviso. Comprueba la hora y vuelve a intentarlo.");
     }
     private void confirm(LocalCommand c){
         String label=switch(c.type()){case "dial"->"Abrir marcador";case "timer"->"Preparar temporizador";case "alarm"->"Preparar alarma";case "draft_sms","draft_email","draft_whatsapp"->"Preparar borrador (no enviar)";case "event"->"Preparar evento";case "torch_on"->"Encender linterna";case "torch_off"->"Apagar linterna";case "volume_up"->"Subir volumen multimedia";case "volume_down"->"Bajar volumen multimedia";case "inbox"->"Abrir bandeja local";case "share"->"Abrir hoja de compartir";default->"Abrir "+c.type();};
@@ -324,7 +415,7 @@ public class MainActivity extends Activity {
         LinearLayout controls=card();add(controls,text("Tus datos, tus permisos",18,INK,true),0,6);
         add(controls,button(access?"Administrar acceso":"Conectar notificaciones",access?()->{try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception e){notice("Abre Ajustes.");}}:this::requestInbox,true),0,6);
         if(access)add(controls,button("Elegir aplicaciones",this::appPrivacyDialog,false),0,6);
-        if(automations.inboxEnabled())add(controls,button("Desactivar bandeja y detener reglas",()->{automations.setInboxEnabled(false);NotificationInboxService.clear();show(3);},false),0,6);
+        if(automations.inboxEnabled())add(controls,button("Desactivar bandeja y detener reglas",()->{automations.setInboxEnabled(false);NotificationInboxService.clear();proactive.setAlerts(false);show(3);},false),0,6);
         add(controls,button("Mi perfil y preferencias",()->show(4),false),0,0);add(content,controls,6,12);
     }
     private void openModels(){show(6);if(config.paired())refreshModels();}
@@ -396,7 +487,7 @@ public class MainActivity extends Activity {
             else if(ReplyPolicy.supportedApp(e.pkg))add(card,text("Automático no disponible: Android no identifica de forma inequívoca una conversación individual y su acción de respuesta.",12,MUTED,false),2,0);
             add(content,card,0,9);
         }
-        add(content,button("Desactivar y borrar bandeja local",()->{automations.setInboxEnabled(false);NotificationInboxService.clear();show(5);},false),4,10);
+        add(content,button("Desactivar y borrar bandeja local",()->{automations.setInboxEnabled(false);NotificationInboxService.clear();proactive.setAlerts(false);show(5);},false),4,10);
     }
     private void appPrivacyDialog(){
         if(!notificationAccess()||!automations.inboxEnabled()){requestInbox();return;}
@@ -405,7 +496,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Elegir aplicaciones").setMultiChoiceItems(labels,enabled,(d,i,v)->enabled[i]=v)
             .setNegativeButton("Cancelar",null).setPositiveButton("Guardar selección",(d,w)->{try{
                 if(!notificationAccess()||!automations.inboxEnabled()){notice("Se perdió el acceso a notificaciones.");return;}
-                Set<String> selected=new HashSet<>();for(int i=0;i<pkgs.length;i++)if(enabled[i])selected.add(pkgs[i]);draftEpoch++;automations.setPackages(selected);
+                Set<String> selected=new HashSet<>();for(int i=0;i<pkgs.length;i++)if(enabled[i])selected.add(pkgs[i]);draftEpoch++;automations.setPackages(selected);ProactiveAlertManager.cancel(this);
                 NotificationInboxService.clear();NotificationInboxService.refreshActive();show(screen);
             }catch(RuntimeException ex){notice(ex.getMessage());}}).show();
     }
@@ -524,7 +615,7 @@ public class MainActivity extends Activity {
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){pendingTorch=enable;requestPermissions(new String[]{android.Manifest.permission.CAMERA},121);return;}
         try{android.hardware.camera2.CameraManager cm=(android.hardware.camera2.CameraManager)getSystemService(CAMERA_SERVICE);for(String id:cm.getCameraIdList()){android.hardware.camera2.CameraCharacteristics c=cm.getCameraCharacteristics(id);if(Boolean.TRUE.equals(c.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE))){cm.setTorchMode(id,enable);notice(enable?"Linterna encendida":"Linterna apagada");return;}}notice("Este dispositivo no tiene flash disponible.");}catch(Exception e){notice("No se pudo controlar la linterna.");}
     }
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==121&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)torch(pendingTorch);if(request==122){String id=pendingReminderId;long when=pendingReminderAt;pendingReminderId=null;pendingReminderAt=0;if(id!=null&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)scheduleReminder(id,when);else notice("No se programó el aviso: permiso de notificaciones no concedido.");}}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==121&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)torch(pendingTorch);if(request==122){String id=pendingReminderId;long when=pendingReminderAt;int interval=pendingFollowInterval,repeats=pendingFollowRepeats;pendingReminderId=null;pendingReminderAt=0;pendingFollowInterval=0;pendingFollowRepeats=0;if(id!=null&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)scheduleReminder(id,when,interval,repeats);else notice("No se programó el aviso: permiso de notificaciones no concedido.");}if(request==123&&pendingAlertOptIn){pendingAlertOptIn=false;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)enableSuggestionAlerts();else{notice("Avisos de sugerencias desactivados.");show(8);}}}
     private void settings(){
         ScrollView sc=new ScrollView(this);LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Tu espacio",28,INK,true),2,4);add(content,text("Personaliza cómo te acompaña Nexora.",14,MUTED,false),0,12);
@@ -538,7 +629,7 @@ public class MainActivity extends Activity {
         Switch voice=new Switch(this);voice.setText("Leer respuestas en voz alta");voice.setTextColor(INK);voice.setChecked(config.speak());add(c,voice,0,8);add(c,button("Guardar preferencias",()->{config.saveProfile(name.getText().toString(),voice.isChecked());notice("Preferencias guardadas.");show(4);},true),4,0);add(content,c,0,10);
         LinearLayout privacy=card();add(privacy,text("Permisos y privacidad",18,INK,true),0,6);add(privacy,text("Las tareas se guardan en el teléfono. Solo las aplicaciones que habilites pueden aportar notificaciones. Únicamente se comparte un mensaje cuando apruebas expresamente generar un borrador IA. Solo una regla temporal de texto fijo puede actuar en segundo plano. No escuchamos en segundo plano.",14,MUTED,false),0,8);
         add(privacy,button("Asistente digital de Android",()->{try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception e){notice("Busca Asistente digital en Ajustes.");}},false),3,0);add(content,privacy,0,10);
-        add(content,text("Nexora Assistant  •  0.7 Preview\nLa vinculación de IA requiere un servicio administrado activo. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
+        add(content,text("Nexora Assistant  •  0.8 Preview\nLa vinculación de IA requiere un servicio administrado activo. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
     }
     private void pairDialog(){
         EditText invite=field("","Código de invitación Nexora",true);

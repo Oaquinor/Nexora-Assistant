@@ -1,7 +1,7 @@
 """Smoke test on an authorized synthetic AVD. No real notifications, accounts or messages."""
 import os,re,subprocess,time,xml.etree.ElementTree as ET
 from pathlib import Path
-P="com.ojunny.nexora.preview07"
+P="com.ojunny.nexora.preview08"
 OUT=Path(os.environ.get("NEXORA_SMOKE_OUT","smoke-results"));OUT.mkdir(exist_ok=True)
 def adb(*args):
     return subprocess.check_output(["adb",*args], timeout=45)
@@ -28,6 +28,12 @@ def choose(label,scroll=False):
 def contains(value):
     root=dump()
     assert any(value in n.get("text","") or value in n.get("content-desc","") for n in root.iter("node")),value
+def contains_scroll(value):
+    for _ in range(6):
+        root=dump()
+        if any(value in n.get("text","") or value in n.get("content-desc","") for n in root.iter("node")):return
+        adb("shell","input","swipe","400","1150","400","480","400");time.sleep(.4)
+    shot("failure-scroll");raise AssertionError("Text unavailable: "+value)
 def shot(name):
     (OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
 def launch():
@@ -109,8 +115,32 @@ def privacy_smoke():
     contains("Confirmar envío a Contacto QA");shot("19-qa-confirmacion-cancelada")
     choose("Seguir editando");choose("Cancelar")
     assert adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="0","Synthetic reply dispatched without final approval"
-    for _ in range(3):adb("shell","input","swipe","400","420","400","1200","350")
-    choose("Elegir aplicaciones",scroll=True);choose("WhatsApp");choose("Guardar selección")
+    # Same active synthetic request may become a local task only after separate opt-in and explicit save.
+    choose("Mi día");choose("Asistente proactivo");choose("Detectar posibles tareas",scroll=True);choose("Activar detección")
+    contains_scroll("Revisar: revisa el informe mañana");shot("19a-propuesta-local")
+    choose("Aceptar propuesta",scroll=True);contains("Crear tarea local");choose("Guardar tarea")
+    choose("Mi día");contains("Revisar: revisa el informe mañana");shot("19b-propuesta-aceptada")
+    choose("Asistente proactivo");choose("Avisarme de nuevas sugerencias",scroll=True);choose("Activar avisos")
+    contains_scroll("Avisos genéricos activados")
+    # Enabling must not alert for the already active fixture notification.
+    assert "Nexora detectó una posible tarea" not in adb("shell","dumpsys","notification","--noredact").decode(errors="replace")
+    adb("shell","input","keyevent","3")
+    adb("shell","am","start","-W","-n","com.whatsapp/com.ojunny.nexora.qa.FixtureActivity","--ez","second","true")
+    for _ in range(10):
+        info=adb("shell","dumpsys","notification","--noredact").decode(errors="replace")
+        records=[block for block in re.split(r"NotificationRecord\(",info)[1:] if "pkg="+P in block and "Nexora detectó una posible tarea" in block]
+        if records:break
+        time.sleep(1)
+    else:raise AssertionError("No background generic suggestion alert")
+    assert "Please send the draft tomorrow" not in records[0] and "Contacto QA" not in records[0], "Alert disclosed message metadata"
+    adb("shell","cmd","statusbar","expand-notifications");time.sleep(1);shot("19bb-alerta-proactiva-real")
+    choose("Nexora detectó una posible tarea",scroll=True);contains("Asistente proactivo")
+    contains_scroll("Revisar: send the draft tomorrow")
+    choose("Descartar propuesta",scroll=True);contains_scroll("No se detectaron solicitudes explícitas nuevas")
+    shot("19c-propuesta-descartada")
+    choose("Mi día");assert not any(n.get("text","")=="Revisar: send the draft tomorrow" for n in dump().iter("node"))
+    assert adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="0"
+    choose("Flujos");choose("Configurar respuestas");choose("Elegir aplicaciones",scroll=True);choose("WhatsApp");choose("Guardar selección")
     contains("0 de 6 aplicaciones autorizadas")
     assert adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="0"
     shot("20-qa-permiso-revocado")
@@ -140,16 +170,20 @@ def main():
         adb("shell","input","keyevent","4");time.sleep(.5)
     shot("05b-dialogo-escrito")
     choose("Guardar");contains("QA tarea");shot("05-tarea")
+    choose("Asistente proactivo");contains_scroll("Todavía no tiene un recordatorio.")
+    choose("Posponer sugerencia 24h",scroll=True);contains_scroll("No hay sugerencias de tareas pendientes ahora.");shot("05c-sugerencia-pospuesta")
     adb("shell","am","force-stop",P);launch();choose("Mi día");contains("QA tarea")
-    choose("Programar recordatorio");choose("En 15 minutos");choose("Programar")
+    choose("Asistente proactivo");contains_scroll("No hay sugerencias de tareas pendientes ahora.")
+    choose("Mi día")
+    choose("Programar recordatorio",scroll=True);choose("En 15 minutos");choose("Programar")
     # Android 15's normal permission prompt, on this disposable synthetic device only.
-    choose("Don't allow");contains("QA tarea");contains("Programar recordatorio");shot("06-permiso-denegado")
+    choose("Don't allow");contains("QA tarea");contains_scroll("Programar recordatorio");shot("06-permiso-denegado")
     # Grant permission in the test harness, not by bypassing any user's Android consent.
     adb("shell","pm","grant",P,"android.permission.POST_NOTIFICATIONS")
-    choose("Programar recordatorio");choose("En 15 minutos");choose("Programar");contains("Aviso previsto");shot("07-programado")
-    choose("Cancelar recordatorio");contains("Programar recordatorio")
+    choose("Programar recordatorio",scroll=True);choose("En 15 minutos");choose("Programar");contains_scroll("Aviso previsto");shot("07-programado")
+    choose("Cancelar recordatorio",scroll=True);contains_scroll("Programar recordatorio")
     assert not any("Aviso previsto" in n.get("text","") for n in dump().iter("node"))
-    choose("Programar recordatorio");choose("En 1 minuto");choose("Programar");contains("Aviso previsto")
+    choose("Programar recordatorio",scroll=True);choose("En 1 minuto");choose("Programar");contains_scroll("Aviso previsto")
     adb("shell","input","keyevent","3")  # Home, not force-stop: Android force-stop cancels alarms.
     # No app activity is foreground, no dispatch is injected; observe Android's own notification.
     for _ in range(24):
@@ -159,8 +193,15 @@ def main():
     else:raise AssertionError("No local reminder observed within awake AVD window")
     adb("shell","cmd","statusbar","expand-notifications");time.sleep(1);shot("08-aviso-android")
     adb("shell","cmd","statusbar","collapse")
-    launch();choose("Mi día");contains("Aviso emitido a Android");shot("09-aviso-emitido")
+    launch();choose("Mi día");contains_scroll("Aviso emitido a Android");shot("09-aviso-emitido")
+    choose("Configurar seguimiento",scroll=True);contains("Cada 15 min · 2 repeticiones")
+    assert not any("(QA)" in n.get("text","") for n in dump().iter("node")), "Accelerated intervals exposed in distributed APK"
+    choose("Cada 15 min · 2 repeticiones");choose("En 15 minutos");choose("Programar")
+    contains_scroll("Cada 15 min · 2 de 2 repeticiones disponibles");shot("09a-seguimiento-real-configurado")
+    choose("Mi día");choose("Asistente proactivo");choose("Pausar seguimientos");contains("Repeticiones en pausa")
+    choose("Configurar horario de silencio");contains("Silencio para repeticiones");choose("Silencio para repeticiones");choose("Guardar horario");contains("Silencio desactivado");choose("Reanudar seguimientos");contains("Repeticiones habilitadas");shot("09b-controles-seguimiento")
+    choose("Mi día");choose("Cancelar recordatorio",scroll=True)
     routine_smoke();privacy_smoke()
     choose("Inicio");contains("NEXORA")
-    print("PASS: launch, connections, automation, permission gate, task persists after restart; local reminder denied, scheduled, canceled, delivered by Android; local routine persisted, reviewed, volume applied and task saved, stopped without next task, edited, external Android settings opened and deleted; privacy selection granted/revoked; eligible synthetic Android message blocked without linked account; canceled final review dispatched zero replies")
+    print("PASS: launch, connections, automation, permission gate, task persists after restart; local reminder denied, scheduled, canceled, delivered by Android; local routine persisted, reviewed, volume applied and task saved, stopped without next task, edited, external Android settings opened and deleted; privacy selection granted/revoked; eligible synthetic Android message blocked without linked account; canceled final review dispatched zero replies; proactive suggestion accepted locally and second dismissed, no message dispatch; production follow-up configured with actual 15-min interval, paused and canceled")
 if __name__=="__main__":main()
