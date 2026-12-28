@@ -39,11 +39,11 @@ final class ChatGptClient {
         if(!ChatGptProtocol.plan(next.optString("scopes")))throw new IOException("El uso del plan no está autorizado.");return next;
     }
     static JSONArray models(ChatGptAccounts s)throws Exception{return ChatGptProtocol.catalog(get(ChatGptProtocol.RESOURCE+"/models",valid(s).getString("access")));}
-    static GatewayClient.ChatResult chat(ChatGptAccounts s,String model,JSONArray messages)throws Exception{
-        JSONObject a=valid(s);
+    static GatewayClient.ChatResult chat(ChatGptAccounts s,String model,JSONArray messages,ConversationRequest control,java.util.function.Consumer<String> progress)throws Exception{
+        control.check();JSONObject a=valid(s);control.check();
         JSONArray catalog=ChatGptProtocol.catalog(get(ChatGptProtocol.RESOURCE+"/models",a.getString("access")));
         String selected=ChatGptProtocol.select(catalog,model,"auto".equals(model));
-        return new GatewayClient.ChatResult(respond(a.getString("access"),ChatGptProtocol.payload(selected,messages)),selected);
+        control.check();return new GatewayClient.ChatResult(respond(a.getString("access"),ChatGptProtocol.payload(selected,messages),control,progress),selected);
     }
     static ReplyDraftPolicy.Result draft(ChatGptAccounts s,ReplyDraftPolicy.Request request,java.util.function.BooleanSupplier current)throws Exception{
         if(!request.official()||!current.getAsBoolean())throw new IOException("La revisión dejó de estar vigente.");
@@ -51,17 +51,17 @@ final class ChatGptClient {
         JSONArray catalog=ChatGptProtocol.catalog(get(ChatGptProtocol.RESOURCE+"/models",bearer));
         String selected=ChatGptProtocol.select(catalog,request.model(),"auto".equals(request.model()));
         if(!current.getAsBoolean())throw new IOException("La revisión dejó de estar vigente.");
-        ReplyDraftPolicy.Result result=ChatGptProtocol.draftResult(respond(bearer,ChatGptProtocol.draftPayload(selected,request)),selected);
+        ReplyDraftPolicy.Result result=ChatGptProtocol.draftResult(respond(bearer,ChatGptProtocol.draftPayload(selected,request),null,null),selected);
         if(!current.getAsBoolean())throw new IOException("La revisión dejó de estar vigente.");
         // Same bearer, not an inference request; fail closed if its authorization no longer works.
         JSONArray verify=ChatGptProtocol.catalog(get(ChatGptProtocol.RESOURCE+"/models",bearer));ChatGptProtocol.select(verify,selected,false);
         if(!current.getAsBoolean())throw new IOException("La revisión dejó de estar vigente.");return result;
     }
-    private static String respond(String bearer,JSONObject payload)throws Exception{
+    private static String respond(String bearer,JSONObject payload,ConversationRequest control,java.util.function.Consumer<String> progress)throws Exception{
         HttpURLConnection c=connection(ChatGptProtocol.RESOURCE+"/responses",bearer);try{
-            c.setReadTimeout(90000);c.setRequestProperty("Accept","text/event-stream");send(c,payload.toString(),"application/json");status(c);
-            try(BufferedReader in=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){return ChatGptProtocol.stream(in);}
-        }finally{c.disconnect();}
+            if(control!=null)control.attach(c);c.setReadTimeout(90000);c.setRequestProperty("Accept","text/event-stream");if(control!=null)control.check();send(c,payload.toString(),"application/json");status(c);
+            try(BufferedReader in=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){return ChatGptProtocol.stream(in,control,progress);}
+        }finally{if(control!=null)control.release(c);c.disconnect();}
     }
     static boolean revoke(JSONObject a){
         if(a==null||a.optString("refresh").isEmpty())return false;

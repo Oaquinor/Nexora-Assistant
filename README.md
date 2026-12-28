@@ -1,23 +1,30 @@
 # Nexora Assistant
 
-**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Preview 0.10 para pruebas privadas.
+**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Previews privadas de desarrollo; todavía no es una distribución comercial.
 
-## Lo que incluye
-- Asistente conversacional con texto, dictado por el reconocedor de voz de Android (según disponibilidad del dispositivo) y lectura TTS.
-- Nombre del asistente configurable, interfaz en español, acciones rápidas, historial temporal y desconexión.
-- Conexión HTTPS a Nexora Bridge, que llama al endpoint oficial OpenClaw `/v1/chat/completions`.
-- Acciones locales con confirmación: ajustes, Wi-Fi, Bluetooth, cámara, calculadora, contactos, correo, WhatsApp, calendario, marcador, temporizador y alarma, búsqueda, mapas, compartir y borradores de correo/SMS/WhatsApp/evento.
-- Token separado del Gateway, cifrado con Android Keystore. No se solicita acceso universal a pantalla, contactos, SMS ni micrófono de fondo.
+## Empieza sin configurar servidores
 
-**Importante:** la cuenta ChatGPT/Codex se autentica de forma oficial desde OpenClaw en el equipo/servidor, mediante las opciones de OpenClaw que admita tu cuenta. Una suscripción de ChatGPT no equivale a crédito API ilimitado ni garantiza todos los modelos. Nexora nunca pide contraseña, cookie, ni token OAuth de ChatGPT. Actualmente la app utiliza el agente y modelo configurado en el servidor; no lee conversaciones existentes de ChatGPT.
+1. Instala la APK de prueba publicada y abre Nexora.
+2. Para usar IA, pulsa **Continuar con ChatGPT**. Autoriza en el navegador oficial de OpenAI y vuelve a Nexora. El acceso a identidad y el permiso para usar el plan de ChatGPT son independientes. Si tu cuenta no concede inferencia, la app no inventará una conexión ni un modelo.
+3. Consulta el catálogo de modelos que realmente devuelve la cuenta. Puedes elegir un modelo o dejar que Nexora seleccione uno de los disponibles en automático. La aplicación puede ejecutar acciones y recordatorios locales sin cuenta de IA.
 
-## Instalar y conectar
-1. Instala la APK preview validada de GitHub Actions en un dispositivo Android 8 o superior. Es una compilación de pruebas, no una publicación en Google Play.
-2. En tu equipo/servidor con OpenClaw, configura el proveedor por los mecanismos documentados: https://docs.openclaw.ai/providers/openai/setup y https://docs.openclaw.ai/providers/openai/authentication. Para iniciar sesión con Codex: `openclaw models auth login --provider openai --method oauth` (o la opción Sign in with ChatGPT cuando esté disponible para tu cuenta). Verifica el agente con `openclaw models status`.
-3. Habilita el endpoint HTTP de Chat Completions en el Gateway **solo en una instancia que controles** mediante `gateway.http.endpoints.chatCompletions.enabled: true`. Mantén el Gateway en loopback; utiliza un agente dedicado con acceso limitado y aprobación para acciones con efectos externos. La credencial del Gateway es de operador y no debe entregarse a teléfonos.
-4. Ejecuta Nexora Bridge con Python 3.11+ en el mismo equipo. Revisa [la guía de conexión](docs/SETUP.md). El bridge limita modelo y campos, exige token separado, rechaza redirecciones y limita concurrencia y frecuencia. No es un servidor multiusuario ni sustituye permisos de herramientas OpenClaw.
-5. El operador utiliza HTTPS de confianza en una red privada y crea una invitación NX1 temporal siguiendo [el piloto privado](docs/PRIVATE-PILOT.md). El usuario solo introduce esa invitación desde **Conexiones → Vincular cuenta de IA**. El token de Gateway nunca llega al teléfono.
-6. Enviar «Hola» verifica la conversación real. Las acciones locales funcionan sin conexión; escribe «abre bluetooth», «navega a Santo Domingo» o «pon un temporizador de 5 minutos» y confirma.
+La conexión directa **no necesita tu PC, una invitación NX1 ni una API key**. El inicio de sesión utiliza el flujo oficial de cliente local/código abierto para cuentas elegibles. No accede a chats previos de ChatGPT ni ofrece créditos ilimitados. No se ha certificado una sesión de proveedor real en CI: las pruebas usan una cuenta sintética sin consumir créditos. [Guía de inicio de sesión](docs/ANDROID-LOGIN-010.md).
+
+## Qué funciona y qué necesita una conexión adicional
+
+| Función | Requisito real |
+|---|---|
+| Tareas, recordatorios, temporizador, alarma, ajustes y acciones compatibles | Android, permiso específico cuando corresponda; algunas acciones se delegan a otra app |
+| Conversación de texto con IA y borrador contextual revisable | Permiso de inferencia de una cuenta elegible o conexión remota autorizada |
+| Dictado y lectura | Reconocimiento de voz/TTS de Android disponible; no es audio continuo ni activación por palabra permanente |
+| Bandeja de notificaciones y respuestas a un chat compatible | Permiso de notificaciones, aplicación seleccionada y acción de respuesta disponible; el usuario controla el alcance |
+| Modo reunión | Texto exacto previamente autorizado, una conversación individual, duración limitada y pausa |
+| OpenClaw / tareas en otro equipo | Piloto privado separado, instancia y red HTTPS autorizadas por el operador |
+| Comunicación telefónica como recepcionista | Número/proveedor autorizado y servicio de telefonía todavía no desplegado |
+
+OpenClaw es una conexión avanzada opcional, no un requisito de la conversación directa. El operador instala una instancia dedicada, autoriza sus cuentas mediante métodos oficialmente soportados, mantiene el Gateway en loopback y utiliza Nexora Bridge con HTTPS privado. La configuración técnica está en [piloto privado](docs/PRIVATE-PILOT.md) y [conexión avanzada](docs/SETUP.md). Nunca se transmite al bridge la credencial del proveedor obtenida por la sesión directa de Android.
+
+**Estado de distribución:** APK preview para pruebas privadas, no lanzamiento en Google Play ni backend comercial desplegado. Consulta [arquitectura y promoción de release](docs/PRODUCTION-READINESS.md) para distinguir qué se puede usar, qué falta validar y cómo crear un candidato real de distribución.
 
 ## Compilar
 JDK 17+, Android SDK 35, Gradle 8.9, AGP 8.7.3:
@@ -31,7 +38,7 @@ APK en `app/build/outputs/apk/debug/app-debug.apk`.
 - La voz requiere pulsar el micrófono. Invocación permanente por palabra personalizada, rol de asistente del sistema con servicio de interacción, notificaciones y control granular de apps requieren pruebas adicionales con dispositivos reales y consentimiento.
 - No se leen correos o WhatsApp sin conectores autorizados en OpenClaw; la app abre el cliente y prepara borradores, no intercepta mensajes ni los envía en secreto.
 - No se habilitan herramientas de alto privilegio, automatizaciones irreversibles, pagos, claves personales ni acceso a información privada por defecto.
-- Faltan pruebas en teléfono real, emparejamiento de dispositivo, configuración de proveedores múltiples, permisos para cada integración, almacenamiento de historial cifrado optativo y distribución firmada de producción.
+- Faltan pruebas en teléfono real de cada capacidad, servicio remoto administrado, proveedores adicionales autorizados y distribución estable firmada por el propietario. Consulta los requisitos de cada conector antes de habilitarlo.
 
 ## Fuentes
 - OpenClaw HTTP API: https://docs.openclaw.ai/gateway/openai-http-api
@@ -80,3 +87,11 @@ La recepción de telefonía se desarrolla como una ruta independiente, apagada y
 El inicio de sesión principal usa la autorización oficial de ChatGPT para el cliente personal/local. Pulsa **Continuar con ChatGPT**, autoriza en el navegador del sistema y vuelve a Nexora. No necesitas conseguir invitaciones ni configurar el motor para conversar directamente en el teléfono. La autorización de identidad y permiso de uso del plan son independientes. El catálogo se solicita a la cuenta autorizada, no se suponen modelos disponibles ni se utilizan otros proveedores automáticamente. También se pueden solicitar borradores de una notificación compatible mediante revisión del texto exacto y confirmación posterior antes del envío. Las acciones locales funcionan sin cuenta IA.
 
 OpenClaw permanece disponible como conexión privada avanzada para tareas remotas, sin transmitirle credenciales de ChatGPT desde el teléfono. La recepción de llamadas sigue siendo piloto separado, no una llamada real desde la APK. Consulta [inicio de sesión, privacidad y QA](docs/ANDROID-LOGIN-010.md). La integración se prueba con fixtures sintéticos; la cuenta real requiere autorización del propio usuario. Esta preview local no habilita un servicio comercial alojado.
+
+### 0.11 Preview — una conversación, tareas y acciones en contexto
+
+Inicio ahora es una conversación con compositor fijo para texto y dictado; Flujos, Mi día y Conexiones siguen disponibles sin convertir la pantalla inicial en un tablero de mosaicos. Las órdenes locales reconocidas se presentan en lenguaje claro, requieren la revisión que corresponde y muestran el resultado de Android o el registro de tarea. Una petición a IA muestra progreso, permite cancelar y, si falla, recuperar el texto para un nuevo envío deliberado; una respuesta parcial no se presenta como resultado final. No se ejecuta contenido generado por IA como comando de dispositivo.
+
+Las conversaciones finalizadas pueden guardarse cifradas localmente por cuenta/entorno, con borrado y opción de desactivar almacenamiento en Perfil. Las solicitudes de IA incluyen sólo pares de conversación completados y limitados, no resultados de acciones locales ni notificaciones de otros contactos. Un cierre interrumpe solicitudes pendientes, no las vuelve a ejecutar. Los recordatorios y tareas se mantienen aparte. Para pruebas se usan fixtures y dispositivos virtuales sin una sesión real del propietario.
+
+La nueva APK privada sigue siendo una preview independiente. La variante release tiene identificador definitivo, etiqueta Nexora Assistant y no usa la configuración de QA rápida; el workflow de preparación comprueba APK y AAB sin firma. No es una publicación de producción. Antes de publicar se necesitan pruebas físicas y autorizaciones de cuenta, firma estable y revisión de [los requisitos de lanzamiento](docs/PRODUCTION-READINESS.md).

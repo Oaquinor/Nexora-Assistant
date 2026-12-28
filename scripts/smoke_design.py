@@ -20,7 +20,7 @@ def viewport(width,height):
     time.sleep(1);ui.launch();ui.choose("Inicio")
 def reset_chat():
     if any("Nueva conversación" in n.get("text","") for n in nodes()):
-        ui.choose("＋  Nueva conversación");ui.contains("Hola, soy")
+        ui.choose("＋  Nueva conversación");ui.choose("Borrar y continuar");ui.contains("Hola, soy")
 def check_visible(width,height):
     # Accessibility-reported visible Nexora controls must lie within the real override viewport.
     for n in nodes():
@@ -60,7 +60,7 @@ def launcher_icon():
     ui.adb("shell","input","keyevent","3");time.sleep(1)
     ui.adb("shell","input","swipe","390","1510","390","325","450");time.sleep(1)
     for _ in range(5):
-        if any("Nexora 0.10" in (n.get("text","")+" "+n.get("content-desc","")) for n in nodes()):
+        if any("Nexora 0.11" in (n.get("text","")+" "+n.get("content-desc","")) for n in nodes()):
             ui.shot("design-launcher-icon");return
         ui.adb("shell","input","swipe","390","1400","390","650","400");time.sleep(.5)
     ui.shot("design-launcher-not-found")

@@ -153,18 +153,21 @@ final class ChatGptProtocol {
         throw new IOException("Selecciona un modelo disponible para esta cuenta.");
     }
     static JSONObject payload(String model,JSONArray input)throws Exception{return new JSONObject().put("model",model).put("input",input).put("store",false).put("stream",true);}
-    static String stream(BufferedReader reader)throws Exception{
-        StringBuilder output=new StringBuilder(),data=new StringBuilder();String line;int bytes=0;boolean done=false;
-        while((line=reader.readLine())!=null){bytes+=line.length()+1;if(bytes>2_000_000)throw new IOException("Respuesta demasiado grande.");
+    static String stream(BufferedReader reader)throws Exception{return stream(reader,null,null);}
+    static String stream(BufferedReader reader,ConversationRequest control,java.util.function.Consumer<String> progress)throws Exception{
+        StringBuilder output=new StringBuilder(),data=new StringBuilder();String line;int bytes=0;boolean done=false;long deadline=System.nanoTime()+180_000_000_000L,lastUpdate=0;
+        while((line=reader.readLine())!=null){if(control!=null)control.check();if(System.nanoTime()>deadline)throw new IOException("La respuesta tardó demasiado.");bytes+=line.length()+1;if(bytes>2_000_000)throw new IOException("Respuesta demasiado grande.");
             if(line.startsWith("data:")){if(data.length()>0)data.append('\n');data.append(line.substring(5).trim());}
             else if(line.isEmpty()&&data.length()>0){JSONObject event=new JSONObject(data.toString());data.setLength(0);String type=event.optString("type");
-                if("response.output_text.delta".equals(type))output.append(event.getString("delta"));
+                if("response.output_text.delta".equals(type)){output.append(event.getString("delta"));
+                    if(output.length()>Conversation.MAX_TEXT)throw new IOException("La respuesta es demasiado larga.");
+                    long now=System.nanoTime();if(progress!=null&&now-lastUpdate>=80_000_000L){progress.accept(output.toString());lastUpdate=now;}}
                 if("response.failed".equals(type)||"response.incomplete".equals(type)||"error".equals(type)){
                     JSONObject response=event.optJSONObject("response"),error=response==null?event.optJSONObject("error"):response.optJSONObject("error");String code=error==null?event.optString("code"):error.optString("code");
                     if("subscription_sharing_usage_limit_exceeded".equals(code)||"subscription_sharing_unavailable".equals(code))throw new IOException(usageError());
                     throw new IOException("El proveedor no completó la respuesta.");}
                 if("response.completed".equals(type)){done=true;break;}}
         }
-        if(!done||output.toString().trim().isEmpty())throw new IOException("No se recibió una respuesta completa.");return output.toString();
+        if(control!=null)control.check();if(!done||output.toString().trim().isEmpty())throw new IOException("No se recibió una respuesta completa.");return output.toString();
     }
 }

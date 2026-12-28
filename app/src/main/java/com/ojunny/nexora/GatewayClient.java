@@ -50,31 +50,31 @@ final class GatewayClient {
         catch(IllegalArgumentException ex){throw new IOException("El servicio devolvió un borrador no válido.");}
     }
     static final class ChatResult {final String text,selected;ChatResult(String t,String s){text=t;selected=s;}}
-    static ChatResult chat(String origin,String token,String model,JSONArray messages)throws Exception{
+    static ChatResult chat(String origin,String token,String model,JSONArray messages,ConversationRequest control)throws Exception{
         URI base=Endpoint.parse(origin);
         HttpURLConnection c=(HttpURLConnection)base.resolve("/v1/chat/completions").toURL().openConnection();
         try{
-            c.setInstanceFollowRedirects(false);
+            control.attach(c);c.setInstanceFollowRedirects(false);
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setConnectTimeout(12000); c.setReadTimeout(90000);
             c.setRequestProperty("Authorization","Bearer "+token);
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
             c.setRequestProperty("Accept","application/json");
             JSONObject payload=new JSONObject().put("model",Endpoint.model(model)).put("messages",messages).put("stream",false);
-            try(OutputStream out=c.getOutputStream()){out.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
+            control.check();try(OutputStream out=c.getOutputStream()){out.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
             int status=c.getResponseCode();
             if(status==401||status==403)throw new IOException("Tu sesión ha expirado. Vuelve a vincular tu cuenta.");
             if(status==429)throw new IOException("El servicio alcanzó su límite de uso. Inténtalo más tarde.");
             if(status<200||status>=300)throw new IOException("El servidor respondió HTTP "+status+". Inténtalo de nuevo más tarde.");
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] b=new byte[4096];int n;
-                while((n=in.read(b))!=-1){if(out.size()+n>MAX_RESPONSE)throw new IOException("Respuesta demasiado grande.");out.write(b,0,n);}
-                JSONObject response=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
+                while((n=in.read(b))!=-1){control.check();if(out.size()+n>MAX_RESPONSE)throw new IOException("Respuesta demasiado grande.");out.write(b,0,n);}
+                control.check();JSONObject response=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
                 String s=response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content","");
                 if(s.trim().isEmpty())throw new IOException("El agente no devolvió texto.");
                 JSONObject selected=response.optJSONObject("selected");
                 return new ChatResult(s,selected==null?"Agente seleccionado":selected.optString("label","Agente seleccionado"));
             }
-        } finally {c.disconnect();}
+        } finally {control.release(c);c.disconnect();}
     }
 }

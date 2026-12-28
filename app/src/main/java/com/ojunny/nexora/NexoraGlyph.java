@@ -25,6 +25,7 @@ final class NexoraGlyph extends Drawable {
             case "volume"->{path(c,3,9,7,9,12,5,12,19,7,15,3,15,3,9);c.drawArc(9,6,21,18,-55,110,false,p);}
             case "flash"->{path(c,8,2,16,2,17,6,15,10,15,21,9,21,9,10,7,6,8,2);path(c,7,6,17,6);}
             case "map"->{Path q=new Path();q.moveTo(12,22);q.cubicTo(9,17,4,12,4,8);q.cubicTo(4,1,20,1,20,8);q.cubicTo(20,12,15,17,12,22);c.drawPath(q,p);c.drawCircle(12,8,2.5f,p);}
+            case "stop"->{c.drawRoundRect(6,6,18,18,2,2,p);}
             case "send"->{path(c,4,12,20,12);path(c,13,5,20,12,13,19);}
             default->{c.drawCircle(12,12,8,p);path(c,12,7,12,17);path(c,7,12,17,12);}
         }

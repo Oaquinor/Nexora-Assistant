@@ -1,0 +1,45 @@
+"""Exact APK conversation local actions, privacy, restart and retry. Synthetic AVD only."""
+import os,time
+import smoke_android as ui
+P=ui.P
+def say(text):
+    ui.choose("Escribe un mensaje")
+    ui.adb("shell","input","text",text.replace(" ","%s"))
+    ui.choose("Enviar mensaje");ui.hide_ime()
+def clear_current():
+    ui.choose("＋  Nueva conversación");ui.choose("Borrar y continuar");ui.contains("Hola, soy")
+def main():
+    assert os.environ.get("CI")=="true" and os.environ.get("GITHUB_ACTIONS")=="true"
+    assert ui.adb("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
+    ui.adb("shell","wm","size","780x1688");ui.adb("shell","wm","density","320")
+    ui.launch();ui.choose("Inicio");clear_current()
+    ui.contains("Modo local");ui.contains("Continuar con ChatGPT");ui.contains("Escribe un mensaje");ui.shot("conversation-01-home")
+    say("agrega tarea QA private transcript");ui.contains_scroll("Tarea añadida a Mi día");ui.shot("conversation-02-task-result")
+    saved=ui.adb("shell","run-as",P,"cat","shared_prefs/conversation_vault.xml").decode()
+    assert "record_" in saved and "QA private transcript" not in saved and "Tarea añadida" not in saved
+    ui.adb("shell","am","force-stop",P);ui.launch();ui.choose("Inicio")
+    ui.contains_scroll("QA private transcript");ui.contains_scroll("Tarea añadida a Mi día");ui.shot("conversation-03-restored")
+    say("abre calculadora");ui.contains_scroll("Confirmación requerida");ui.shot("conversation-04-review");ui.choose("Cancelar acción",scroll=True)
+    ui.contains_scroll("Acción cancelada");ui.shot("conversation-05-cancelled")
+    assert not any("Reintentar mensaje" in n.get("text","") for n in ui.dump().iter("node")),"Local actions must not retry as AI"
+    say("abre wifi");ui.contains_scroll("Confirmación requerida");ui.choose("Confirmar acción",scroll=True)
+    # Real Android settings must become foreground; then return to the conversation.
+    for _ in range(5):
+        activities=ui.adb("shell","dumpsys","activity","activities").decode(errors="replace")
+        if any("com.android.settings" in line for line in activities.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line):break
+        time.sleep(1)
+    else:raise AssertionError("Local Android action did not open settings")
+    ui.adb("shell","input","keyevent","4");time.sleep(1);ui.contains_scroll("Acción entregada a Android");ui.shot("conversation-06-android-action")
+    say("recuerdame en 15 minutos QA reminder");ui.contains_scroll("Confirmación requerida");ui.contains_scroll("QA reminder");ui.choose("Confirmar acción",scroll=True)
+    ui.contains_scroll("Recordatorio programado para");ui.shot("conversation-07-reminder")
+    ui.choose("Mi día");ui.contains_scroll("QA reminder");ui.contains_scroll("Aviso previsto");ui.shot("conversation-08-task-reminder")
+    ui.choose("Inicio");say("pregunta de prueba sin cuenta");ui.contains_scroll("Necesitas conectar ChatGPT");ui.contains_scroll("Conectar para conversar");ui.shot("conversation-09-error-no-account")
+    ui.choose("Abrir perfil");ui.contains_scroll("Guardar conversación cifrada");ui.choose("Guardar conversación cifrada",scroll=True)
+    ui.choose("Inicio");ui.contains("Hola, soy");ui.contains("Historial no guardado");ui.shot("conversation-10-no-history")
+    saved=ui.adb("shell","run-as",P,"cat","shared_prefs/conversation_vault.xml").decode()
+    assert "record_" not in saved
+    say("agrega tarea QA ephemeral");ui.contains_scroll("Tarea añadida a Mi día")
+    ui.adb("shell","am","force-stop",P);ui.launch();ui.choose("Inicio");ui.contains("Hola, soy");ui.contains("Historial no guardado")
+    ui.choose("Mi día");ui.contains_scroll("QA ephemeral") # task remains while private chat is forgotten
+    print("PASS: exact APK conversation assistant, encrypted local history persisted, explicit cancel, actual Android settings handoff, chat reminder scheduled, no-account AI error, history opt-out and task independence")
+if __name__=="__main__":main()
