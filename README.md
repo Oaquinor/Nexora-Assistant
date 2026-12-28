@@ -56,3 +56,5 @@ El panel Conexiones permite escoger un agente del catálogo de la instancia vinc
 
 ### 0.6 Preview — rutinas locales y privacidad
 Crea y edita rutinas de hasta cinco pasos desde **Flujos → Mis rutinas**. Revisa y confirma cada acción, observa el progreso y detén la ejecución. No requieren cuenta de IA. Puedes acceder mediante el acceso directo del launcher; no ejecuta por sí solo. Cada aplicación para la bandeja de notificaciones debe habilitarse individualmente, incluso después del permiso global de Android. Consulta [el benchmark y roadmap](docs/MARKET-AND-ROADMAP.md). No se afirma la conexión real de proveedor, hotword permanente ni WhatsApp físico.
+
+Prueba del Gateway real con proveedor sintético: [informe QA del 28 de diciembre](docs/OPENCLAW-GATEWAY-QA-2026-12-28.md).
