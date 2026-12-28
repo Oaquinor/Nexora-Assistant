@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ojunny.nexora.loginfixture">
   <uses-permission android:name="android.permission.INTERNET" />
-  <application android:label="Nexora QA Browser" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light">
+  <application android:label="Nexora QA Browser" android:allowBackup="false" android:debuggable="true" android:theme="@android:style/Theme.Material.Light">
     <activity android:name="com.ojunny.nexora.qa.LoginFixtureActivity" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.VIEW"/>
