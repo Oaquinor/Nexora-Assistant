@@ -12,6 +12,13 @@ public class DesignPolicyTest {
         assertTrue(DesignPolicy.contrast(DesignPolicy.ACCENT,DesignPolicy.PANEL)>=4.5);
         assertTrue(DesignPolicy.contrast(DesignPolicy.ACCENT_INK,DesignPolicy.TEAL)>=4.5);
     }
+    @Test public void compactDockLabelRespectsLargeText(){
+        assertEquals("Conexiones",DesignPolicy.dockCaption("Conexiones",320,1f));
+        assertEquals("Conex.",DesignPolicy.dockCaption("Conexiones",320,1.3f));
+        assertEquals("Conex.",DesignPolicy.dockCaption("Conexiones",390,1.5f));
+        assertEquals("Conexiones",DesignPolicy.dockCaption("Conexiones",720,1.3f));
+        assertEquals("Mi día",DesignPolicy.dockCaption("Mi día",320,1.3f));
+    }
     @Test public void responsiveColumnsWidthAndTouchArea(){
         assertEquals(292,DesignPolicy.contentWidth(320-2*DesignPolicy.margin(320)));
         assertEquals(580,DesignPolicy.contentWidth(900));

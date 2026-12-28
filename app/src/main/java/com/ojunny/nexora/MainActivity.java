@@ -102,7 +102,7 @@ public class MainActivity extends Activity {
             FrameLayout pill=new FrameLayout(this);if(selected)pill.setBackground(round(0xff29483f,16));
             ImageView icon=new ImageView(this);icon.setImageDrawable(new NexoraGlyph(glyphs[k],selected?TEAL:MUTED));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER);pill.addView(icon,ip);tab.addView(pill,new LinearLayout.LayoutParams(dp(48),dp(30)));
-            TextView caption=text(tabs[k],11,selected?TEAL:MUTED,selected);caption.setGravity(Gravity.CENTER);caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);tab.addView(caption,new LinearLayout.LayoutParams(-1,-2));
+            TextView caption=text(DesignPolicy.dockCaption(tabs[k],windowWidth(),fontScale()),11,selected?TEAL:MUTED,selected);caption.setMaxLines(1);caption.setEllipsize(android.text.TextUtils.TruncateAt.END);caption.setGravity(Gravity.CENTER);caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);tab.addView(caption,new LinearLayout.LayoutParams(-1,-2));
             tab.setContentDescription(tabs[k]);tab.setSelected(selected);tab.setFocusable(true);tab.setClickable(true);tab.setOnClickListener(v->show(n));
             tab.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName(android.widget.Button.class.getName());info.setSelected(selected);}});
             nav.addView(tab,new LinearLayout.LayoutParams(0,-2,1));
@@ -164,7 +164,7 @@ public class MainActivity extends Activity {
         if(pageWidth()<400){c.addView(symbol,new LinearLayout.LayoutParams(dp(30),dp(30)));add(c,text(title,14,INK,true),5,3);}
         else{LinearLayout heading=row();heading.addView(symbol,new LinearLayout.LayoutParams(dp(30),dp(30)));TextView name=text(title,14,INK,true);name.setPadding(dp(8),0,0,0);heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));add(c,heading,0,4);}
         add(c,text(detail,12,MUTED,false),0,0);c.setClickable(true);c.setFocusable(true);c.setContentDescription(title+", "+detail);c.setOnClickListener(v->action.run());
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);parent.addView(c,lp);
+        parent.setGravity(Gravity.TOP);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1);lp.setMargins(dp(3),0,dp(3),0);parent.addView(c,lp);
     }
     private void addBubble(Message m){
         if(m.role().equals("status")){TextView status=text(m.text(),12,MUTED,false);status.setPadding(dp(8),dp(3),dp(8),dp(3));add(chatRows,status,1,6);return;}

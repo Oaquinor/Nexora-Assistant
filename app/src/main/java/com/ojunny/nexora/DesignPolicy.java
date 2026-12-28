@@ -8,6 +8,10 @@ final class DesignPolicy {
     static int margin(int width){return width<=350?14:width<=550?18:24;}
     static int contentWidth(int available){return Math.min(MAX_CONTENT,Math.max(1,available));}
     static int columns(int width,float fontScale){if(fontScale>1.3f&&width<540)return 1;return width>=540&&fontScale<=1.3f?3:2;}
+    static String dockCaption(String label,int width,float fontScale){
+        if("Conexiones".equals(label)&&((width<=350&&fontScale>=1.2f)||(width<=390&&fontScale>=1.4f)||(fontScale>=1.8f&&width<=540)))return "Conex.";
+        return label;
+    }
     static boolean pair(int width,float fontScale){return width>=390&&fontScale<=1.15f;}
     static double contrast(int first,int second){double a=luminance(first),b=luminance(second);return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);}
     private static double luminance(int c){return 0.2126*linear((c>>16)&255)+0.7152*linear((c>>8)&255)+0.0722*linear(c&255);}
