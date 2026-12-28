@@ -114,9 +114,11 @@ def privacy_smoke():
     contains("0 de 6 aplicaciones autorizadas")
     assert adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="0"
     shot("20-qa-permiso-revocado")
-    adb("shell","uninstall","com.whatsapp")
+    assert "Success" in adb("uninstall","com.whatsapp").decode(), "Fixture cleanup failed"
     adb("shell","cmd","notification","disallow_listener",P+"/com.ojunny.nexora.NotificationInboxService")
 def main():
+    assert os.environ.get("CI")=="true" and os.environ.get("GITHUB_ACTIONS")=="true", "Disposable CI emulator only"
+    assert adb("shell","getprop","ro.kernel.qemu").decode().strip()=="1", "Not an emulator"
     for setting in ["window_animation_scale","transition_animation_scale","animator_duration_scale"]:
         adb("shell","settings","put","global",setting,"0")
     adb("shell","wm","size","720x1536");adb("shell","wm","density","320")
