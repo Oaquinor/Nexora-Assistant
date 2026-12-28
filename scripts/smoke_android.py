@@ -67,6 +67,21 @@ def routine_smoke():
     choose("Flujos");choose("Mis rutinas",scroll=True)
     assert not any(n.get("text","")=="Ejecutar paso 1" for n in dump().iter("node"))
     shot("15-rutina-sin-reanudacion")
+    # Edit persisted sequence; a final external handoff must open the real Android settings UI.
+    choose("Editar",scroll=True)
+    for _ in range(3):choose("Quitar")
+    choose("Agregar paso");choose("Abrir Wi-Fi");choose("Guardar")
+    choose("Revisar e iniciar",scroll=True);choose("Iniciar revisión")
+    contains("0 de 1 pasos completados");choose("Ejecutar paso 1");choose("Ejecutar")
+    for _ in range(5):
+        activities=adb("shell","dumpsys","activity","activities").decode(errors="replace")
+        if any("com.android.settings" in line for line in activities.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line):break
+        time.sleep(1)
+    else:raise AssertionError("Android Wi-Fi settings did not become foreground")
+    shot("15a-ajustes-android");adb("shell","input","keyevent","4");time.sleep(1)
+    contains("Rutina completada");choose("Cerrar ejecución");choose("Eliminar",scroll=True);choose("Eliminar")
+    assert not any(n.get("text","")=="QA rutina" for n in dump().iter("node"))
+    shot("15b-rutina-eliminada")
 def privacy_smoke():
     choose("Flujos");choose("Configurar respuestas");choose("Permitir acceso a notificaciones");choose("Ir a permisos")
     # Disposable AVD only: grant Android notification listener after user's in-app opt-in.
@@ -120,5 +135,5 @@ def main():
     launch();choose("Mi día");contains("Aviso emitido a Android");shot("09-aviso-emitido")
     routine_smoke();privacy_smoke()
     choose("Inicio");contains("NEXORA")
-    print("PASS: launch, connections, automation, permission gate, task persists after restart; local reminder denied, scheduled, canceled, delivered by Android; local routine persisted, reviewed, volume applied and task saved, stopped without next task; privacy selection granted/revoked")
+    print("PASS: launch, connections, automation, permission gate, task persists after restart; local reminder denied, scheduled, canceled, delivered by Android; local routine persisted, reviewed, volume applied and task saved, stopped without next task, edited, external Android settings opened and deleted; privacy selection granted/revoked")
 if __name__=="__main__":main()

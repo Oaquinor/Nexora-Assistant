@@ -144,7 +144,7 @@ public class MainActivity extends Activity {
             if(manager==null)return;
             android.content.pm.ShortcutInfo shortcut=new android.content.pm.ShortcutInfo.Builder(this,"routines")
                 .setShortLabel("Mis rutinas").setLongLabel("Abrir mis rutinas Nexora")
-                .setIcon(android.graphics.drawable.Icon.createWithResource(this,R.drawable.ic_nexora))
+                .setIcon(android.graphics.drawable.Icon.createWithResource(this,getApplicationInfo().icon))
                 .setIntent(new Intent(this,MainActivity.class).setAction("com.ojunny.nexora.OPEN_ROUTINES"))
                 .build();
             manager.setDynamicShortcuts(java.util.Collections.singletonList(shortcut));

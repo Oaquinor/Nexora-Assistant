@@ -46,3 +46,10 @@ En el modelo del proveedor personalizado añadir `"compat":{"supportsTools":fals
 Pendiente: OpenAI/Codex OAuth real y lista de modelos autorizados por cuenta, TLS privado Android→Bridge, prueba en teléfono físico. No confundir los destinos de agentes `openclaw/default` con modelos autorizados por un proveedor.
 
 Fuentes: https://docs.openclaw.ai/gateway/openai-http-api ; https://docs.openclaw.ai/gateway/config-tools/tool-policy ; https://docs.openclaw.ai/gateway/config-tools/custom-providers ; https://docs.openclaw.ai/tools/tool-search .
+
+## Segundo ensayo: selección real de destino en el Gateway
+Tras crear dos agentes de prueba `openclaw/fast` y `openclaw/advanced` con dos IDs de modelo sintético independientes, configurados en `agents.entries` con `agents.ownership="explicit"`, `agents.defaults.systemAgent.agentId` y `authInheritance.agentId` apuntando a fast, sin fallbacks, la CLI validó el esquema. El preflight confirmó dos destinos de agente y el bridge realizó exactamente tres solicitudes al fixture (cero tools cada una), en este orden:
+- Manual `openclaw/advanced` → `echo-advanced`: PASS.
+- Automático, saludo breve → `openclaw/fast` → `echo-fast`: PASS.
+- Automático, análisis de arquitectura ficticia → `openclaw/advanced` → `echo-advanced`: PASS.
+También se rechazó un ID de agente no autorizado, se revocó la sesión, y se verificó cierre de ambos puertos. No prueba elegibilidad de planes ni modelos de pago; los nombres de fixture no son modelos comerciales.
