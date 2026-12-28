@@ -27,14 +27,14 @@ public class MainActivity extends Activity {
     private JSONArray modelCatalog=new JSONArray(); private boolean catalogLoading=false; private String catalogStatus="",lastRoute="";
     private RoutineStore routines; private RoutinePolicy.Run routineRun; private RoutineStore.Routine runningRoutine; private String runResult="";
     private ReminderManager reminders; private ProactiveStore proactive; private String pendingReminderId; private long pendingReminderAt; private int pendingFollowInterval,pendingFollowRepeats;private boolean pendingAlertOptIn;
-    private SecureConfig config; private TaskStore tasks; private AutomationStore automations; private boolean pendingTorch; private boolean sessionVerified=false; private LinearLayout root,body,chatRows; private ScrollView chatScroll;
+    private ChatGptAccounts direct; private volatile ChatGptLogin login; private volatile boolean directMode; private boolean managedSelected(){return !directMode&&config.paired()&&getPreferences(MODE_PRIVATE).getBoolean("prefer_managed",true);} private SecureConfig config; private TaskStore tasks; private AutomationStore automations; private boolean pendingTorch; private boolean sessionVerified=false; private LinearLayout root,body,chatRows; private ScrollView chatScroll;
     private EditText input; private TextView connection; private View send,conversationReset; private String chatDraft="";
     private final ArrayList<Message> history=new ArrayList<>();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private TextToSpeech tts; private boolean ttsReady=false,busy=false,drafting=false; private int screen=0,requestGeneration=0; private volatile int draftEpoch=0;
+    private TextToSpeech tts; private boolean ttsReady=false,busy=false,drafting=false; private int screen=0; private volatile int requestGeneration=0; private volatile int draftEpoch=0;
     private static final class Message { private final String role,text; Message(String r,String t){role=r;text=t;} String role(){return role;} String text(){return text;} }
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);config=new SecureConfig(this);tasks=new TaskStore(this);automations=new AutomationStore(this);routines=new RoutineStore(this);registerShortcuts();reminders=new ReminderManager(this);proactive=new ProactiveStore(this);reminders.restore();
+        super.onCreate(state);if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);config=new SecureConfig(this);direct=new ChatGptAccounts(this);directMode=direct.signedIn()&&!getPreferences(MODE_PRIVATE).getBoolean("prefer_managed",false);tasks=new TaskStore(this);automations=new AutomationStore(this);routines=new RoutineStore(this);registerShortcuts();reminders=new ReminderManager(this);proactive=new ProactiveStore(this);reminders.restore();
         tts=new TextToSpeech(this,status->{if(status==TextToSpeech.SUCCESS&&tts!=null){ttsReady=true;tts.setLanguage(new Locale("es","DO"));}});
         show(ReminderManager.OPEN.equals(getIntent().getAction())?2:ProactiveAlertManager.OPEN.equals(getIntent().getAction())?8:"com.ojunny.nexora.OPEN_ROUTINES".equals(getIntent().getAction())?7:0);
         if(Intent.ACTION_ASSIST.equals(getIntent().getAction()))root.post(this::listen);
@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
         LinearLayout shell=boundedColumn();outer.addView(shell,new LinearLayout.LayoutParams(-1,-1));
         LinearLayout header=row();ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_nexora);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);header.addView(logo,new LinearLayout.LayoutParams(dp(42),dp(42)));
         LinearLayout titles=column();titles.setPadding(dp(10),0,dp(5),0);TextView brand=text("NEXORA",19,INK,true);brand.setLetterSpacing(.075f);titles.addView(brand);
-        connection=text(sessionVerified?"● Sesión verificada":config.paired()?"● Vinculada · por verificar":"● Modo local · sin cuenta",12,sessionVerified?TEAL:MUTED,false);add(titles,connection,3,0);header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
+        connection=text(directMode?direct.plan()?"● ChatGPT · plan autorizado":"● ChatGPT · solo identidad":sessionVerified?"● Sesión verificada":managedSelected()?"● Vinculada · por verificar":"● Modo local · sin cuenta",12,sessionVerified?TEAL:MUTED,false);add(titles,connection,3,0);header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
         ImageButton profile=iconButton("profile","Abrir perfil",()->show(4),false);header.addView(profile,new LinearLayout.LayoutParams(dp(48),dp(48)));
         add(shell,header,0,10);View divider=new View(this);divider.setBackgroundColor(0xff273940);shell.addView(divider,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1))));
         body=column();body.setPadding(0,dp(8),0,0);shell.addView(body,new LinearLayout.LayoutParams(-1,0,1));
@@ -130,8 +130,8 @@ public class MainActivity extends Activity {
             add(chatRows,text("A MANO",11,MUTED,true),0,5);
             int pending=0;for(TaskStore.Task t:tasks.read())if(!t.done)pending++;
             addTilePair(chatRows,"☷","Mi día",pending==0?"Sin pendientes":pending+" pendientes",()->show(2),"⚡","Modo reunión","Elegir conversación",()->show(5));
-            if(!config.paired()){
-                LinearLayout link=card();LinearLayout detail=row();ImageView mark=new ImageView(this);mark.setImageDrawable(new NexoraGlyph("connections",ACCENT));mark.setScaleType(ImageView.ScaleType.FIT_CENTER);detail.addView(mark,new LinearLayout.LayoutParams(dp(26),dp(26)));LinearLayout words=column();words.setPadding(dp(10),0,0,0);add(words,text("Conecta tu inteligencia",16,INK,true),0,3);add(words,text("Vincula tu cuenta para conversar con IA.",13,MUTED,false),0,0);detail.addView(words,new LinearLayout.LayoutParams(0,-2,1));add(link,detail,0,6);add(link,button("Vincular mi cuenta",this::pairDialog,false),0,0);add(chatRows,link,0,10);
+            if(!managedSelected()&&!directMode){
+                LinearLayout link=card();LinearLayout detail=row();ImageView mark=new ImageView(this);mark.setImageDrawable(new NexoraGlyph("connections",ACCENT));mark.setScaleType(ImageView.ScaleType.FIT_CENTER);detail.addView(mark,new LinearLayout.LayoutParams(dp(26),dp(26)));LinearLayout words=column();words.setPadding(dp(10),0,0,0);add(words,text("Conecta tu inteligencia",16,INK,true),0,3);add(words,text("Vincula tu cuenta para conversar con IA.",13,MUTED,false),0,0);detail.addView(words,new LinearLayout.LayoutParams(0,-2,1));add(link,detail,0,6);add(link,button("Continuar con ChatGPT",this::accountPicker,true),0,0);add(chatRows,link,0,10);
             }
             add(chatRows,text("TU ESPACIO",11,MUTED,true),2,5);
             addTilePair(chatRows,"▦","Flujos","Acciones y mensajes",()->show(1),"✦","Tu seguimiento","Sugerencias locales",()->show(8));
@@ -184,17 +184,18 @@ public class MainActivity extends Activity {
         LocalCommand cmd=LocalCommand.parse(s);
         append(cmd==null?"user":"local",s);
         if(cmd!=null){if(cmd.type().equals("meeting")){notice("Elige una conversación y revisa el texto antes de activar.");show(5);}else confirm(cmd);return;}
-        if(!config.paired()){append("status","Vincula tu cuenta desde Conexiones para conversar con IA. Las acciones del teléfono y Mi día funcionan sin conexión.");return;}
+        if(directMode&&!direct.plan()){append("status","Tu identidad está verificada, pero aún no autorizaste el uso del plan de ChatGPT.");return;}
+        if(!managedSelected()&&!directMode){append("status","Vincula tu cuenta desde Conexiones para conversar con IA. Las acciones del teléfono y Mi día funcionan sin conexión.");return;}
         busy=true;show(0);connection.setText("●  Consultando tu asistente…");
-        final int request=++requestGeneration;final String origin=config.origin();final String model=config.requestedModel();
+        final int request=++requestGeneration;final String origin=config.origin();final boolean official=directMode;final String model=official?directRequestedModel():config.requestedModel();
         JSONArray messages=new JSONArray();
         int start=Math.max(0,history.size()-20);
         try{for(int k=start;k<history.size();k++){Message m=history.get(k);if(m.role().equals("user")||m.role().equals("assistant"))messages.put(new JSONObject().put("role",m.role()).put("content",m.text()));}}
         catch(JSONException e){busy=false;append("status","No pude preparar el mensaje.");return;}
         worker.submit(()->{
-            try{GatewayClient.ChatResult result=GatewayClient.chat(origin,config.token(),model,messages);String answer=result.text;
+            try{GatewayClient.ChatResult result=official?ChatGptClient.chat(direct,model,messages):GatewayClient.chat(origin,config.token(),model,messages);String answer=result.text;
                 runOnUiThread(()->{if(request!=requestGeneration||isDestroyed())return;busy=false;sessionVerified=true;lastRoute=result.selected;append("status","Agente utilizado: "+result.selected);append("assistant",answer);if(ttsReady&&config.speak()&&tts!=null)tts.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"answer-"+request);});
-            }catch(Exception e){runOnUiThread(()->{if(request!=requestGeneration||isDestroyed())return;busy=false;sessionVerified=false;append("status","No fue posible conectar. "+(e instanceof java.io.IOException?e.getMessage():"Inténtalo nuevamente."));});}
+            }catch(Exception e){runOnUiThread(()->{if(request!=requestGeneration||isDestroyed())return;busy=false;sessionVerified=false;append("status","No fue posible conectar. "+(e instanceof java.io.IOException&&!(e instanceof java.net.SocketException)&&!(e instanceof java.net.UnknownHostException)?safeFailure(e):"No se pudo completar la solicitud."));});}
         });
     }
     private void listen(){
@@ -481,8 +482,9 @@ public class MainActivity extends Activity {
     private void connections(){
         ScrollView scroll=pageScroll();LinearLayout content=column();scroll.addView(content);body.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Conexiones",29,INK,true),2,4);add(content,text("Todas tus capacidades y su estado real, en un solo lugar.",14,MUTED,false),0,12);
-        LinearLayout ai=card();add(ai,text("✦  NEXORA INTELLIGENCE",12,ACCENT,true),0,5);add(ai,text(config.paired()?(sessionVerified?"Sesión verificada":"Sesión vinculada"):"Cuenta de IA sin vincular",20,INK,true),0,7);add(ai,text("OpenAI / Codex mediante una instancia privada administrada por Nexora. La autorización del proveedor es independiente.",13,MUTED,false),0,8);
-        add(ai,button(config.paired()?"Ver mi cuenta":"Vincular cuenta de IA",config.paired()?()->show(4):this::pairDialog,true),0,0);add(content,ai,0,12);
+        LinearLayout ai=card();add(ai,text("✦  NEXORA INTELLIGENCE",12,ACCENT,true),0,5);add(ai,text(directMode?direct.label():managedSelected()?"OpenClaw · servicio privado":"Conecta tu cuenta",20,INK,true),0,7);
+        add(ai,text(directMode?direct.plan()?"Las solicitudes elegibles usan tu plan de ChatGPT.":"Identidad verificada. El uso del plan no está autorizado.":managedSelected()?"Servicio OpenClaw administrado configurado.":"Inicia sesión directamente en el navegador oficial de ChatGPT.",13,MUTED,false),0,8);
+        add(ai,button(directMode||managedSelected()?"Administrar cuenta":"Continuar con ChatGPT",directMode||managedSelected()?()->show(4):this::accountPicker,true),0,0);add(content,ai,0,12);
         LinearLayout modelCard=card();add(modelCard,text("MODELO DE INTELIGENCIA",11,ACCENT,true),0,5);add(modelCard,text(config.automatic()?"Modo automático":"Modo manual",18,INK,true),0,5);add(modelCard,text("Decide qué agente usas y cómo se elige.",13,MUTED,false),0,7);add(modelCard,button("Modelos y modo automático",this::openModels,false),0,0);add(content,modelCard,0,12);
         boolean access=notificationAccess()&&automations.inboxEnabled();boolean serviceReady=access&&NotificationInboxService.connected();
         boolean waReady=serviceReady&&(automations.allowedPackage("com.whatsapp")||automations.allowedPackage("com.whatsapp.w4b"));
@@ -499,13 +501,13 @@ public class MainActivity extends Activity {
         if(automations.inboxEnabled())add(controls,button("Desactivar bandeja y detener reglas",()->{automations.setInboxEnabled(false);NotificationInboxService.clear();proactive.setAlerts(false);show(3);},false),0,6);
         add(controls,button("Mi perfil y preferencias",()->show(4),false),0,0);add(content,controls,6,12);
     }
-    private void openModels(){show(6);if(config.paired())refreshModels();}
+    private void openModels(){show(6);if(directMode?direct.plan():managedSelected())refreshModels();}
     private void refreshModels(){
-        if(!config.paired()||catalogLoading)return;
+        if((directMode?!direct.plan():!managedSelected())||catalogLoading||busy)return;
         catalogLoading=true;catalogStatus="Consultando catálogo…";show(6);
-        final String origin=config.origin();final int gen=requestGeneration;
+        final String origin=config.origin();final int gen=requestGeneration;final boolean official=directMode;
         worker.submit(()->{
-            try{JSONObject data=GatewayClient.models(origin,config.token());
+            try{if(official){JSONArray incoming=ChatGptClient.models(direct);runOnUiThread(()->{if(isDestroyed()||gen!=requestGeneration||!directMode){catalogLoading=false;return;}catalogLoading=false;modelCatalog=incoming;catalogStatus=incoming.length()==0?"No hay modelos autorizados.":"Modelos disponibles para tu cuenta ChatGPT.";if(screen==6)show(6);});return;}JSONObject data=GatewayClient.models(origin,config.token());
                 JSONArray incoming=data.getJSONArray("models");String defaultId=data.getString("default");
                 if(!data.optBoolean("automatic")||incoming.length()<1||incoming.length()>12)throw new IllegalStateException("Catálogo inválido");
                 HashSet<String> ids=new HashSet<>();for(int i=0;i<incoming.length();i++){JSONObject item=incoming.getJSONObject(i);String id=item.getString("id");Endpoint.model(id);if(!id.matches("openclaw(?:/[A-Za-z0-9_.-]{1,64})?")||!ids.add(id)||item.getString("label").length()>80)throw new IllegalStateException("Catálogo inválido");}
@@ -519,19 +521,19 @@ public class MainActivity extends Activity {
         add(content,text("Inteligencia a tu medida",27,INK,true),2,4);add(content,text("Elige cómo Nexora utiliza los modelos de tu propia cuenta.",14,MUTED,false),0,12);
         LinearLayout c=card();add(c,text("✦  MODO DE SELECCIÓN",11,ACCENT,true),0,5);
         Switch automatic=new Switch(this);automatic.setText("Modo automático");automatic.setTextColor(INK);automatic.setTextSize(17);automatic.setChecked(config.automatic());automatic.setOnCheckedChangeListener((b,v)->{config.automatic(v);show(6);});add(c,automatic,4,8);
-        add(c,text(config.automatic()?"Nexora elegirá entre los agentes aprobados, priorizando rapidez en tareas simples y capacidad en solicitudes complejas.":"Tú eliges el agente que se utilizará en todas tus solicitudes hasta que lo cambies.",14,MUTED,false),0,8);
+        add(c,text(config.automatic()?(directMode?"Nexora usará el primer modelo que el proveedor publique en el catálogo de tu cuenta.":"Nexora elegirá entre los agentes aprobados, priorizando rapidez en tareas simples y capacidad en solicitudes complejas."):"Tú eliges el agente que se utilizará en todas tus solicitudes hasta que lo cambies.",14,MUTED,false),0,8);
         if(!lastRoute.isEmpty())add(c,text("Último agente: "+lastRoute,13,TEAL,true),4,0);add(content,c,0,12);
         LinearLayout m=card();add(m,text("Seleccionar agente",19,INK,true),0,5);
-        add(m,text(config.automatic()?"Selección manual bloqueada por modo automático.":config.paired()?"Selecciona un agente del catálogo disponible.":"Vincula tu cuenta para habilitar la selección.",13,MUTED,false),0,8);
-        boolean enabled=config.paired()&&!config.automatic()&&!catalogLoading&&modelCatalog.length()>0;
+        add(m,text(config.automatic()?"Selección manual bloqueada por modo automático.":(directMode?direct.plan():managedSelected())?"Selecciona un agente del catálogo disponible.":"Vincula tu cuenta para habilitar la selección.",13,MUTED,false),0,8);
+        boolean enabled=(directMode?direct.plan():managedSelected())&&!config.automatic()&&!catalogLoading&&modelCatalog.length()>0;
         for(int i=0;i<modelCatalog.length();i++){
             JSONObject item=modelCatalog.optJSONObject(i);if(item==null)continue;String id=item.optString("id"),label=item.optString("label"),tier=item.optString("tier");
-            RadioButton choice=new RadioButton(this);choice.setText(label+(tier.equals("fast")?" · Rápido":tier.equals("advanced")?" · Avanzado":" · Equilibrado"));choice.setTextColor(enabled?INK:MUTED);choice.setChecked(!config.automatic()&&id.equals(config.manualModel()));choice.setEnabled(enabled);choice.setOnClickListener(v->{if(!config.automatic()){config.manualModel(id);show(6);}});add(m,choice,4,4);
+            RadioButton choice=new RadioButton(this);choice.setText(label+(directMode?"":tier.equals("fast")?" · Rápido":tier.equals("advanced")?" · Avanzado":" · Equilibrado"));choice.setTextColor(enabled?INK:MUTED);choice.setChecked(!config.automatic()&&id.equals(directMode?directManualModel():config.manualModel()));choice.setEnabled(enabled);choice.setOnClickListener(v->{if(!config.automatic()){if(directMode){try{direct.selectModel(id);}catch(Exception ex){notice("No se pudo guardar la selección.");}}else config.manualModel(id);show(6);}});add(m,choice,4,4);
         }
         if(modelCatalog.length()==0){Button unavailable=button("Agente predeterminado · no disponible",()->{},false);unavailable.setEnabled(false);unavailable.setAlpha(.55f);add(m,unavailable,4,4);}
-        add(m,text(!config.paired()?"Vincula tu cuenta para consultar los modelos configurados.":catalogStatus.isEmpty()?"Consulta los modelos configurados para tu cuenta.":catalogStatus,12,MUTED,false),5,5);
-        if(config.paired()){Button refresh=button(catalogLoading?"Consultando…":"Actualizar modelos",this::refreshModels,false);refresh.setEnabled(!catalogLoading);add(m,refresh,4,0);}
-        else add(m,button("Vincular cuenta de IA",this::pairDialog,true),4,0);
+        add(m,text(!(directMode?direct.plan():managedSelected())?"Vincula tu cuenta para consultar los modelos configurados.":catalogStatus.isEmpty()?"Consulta los modelos configurados para tu cuenta.":catalogStatus,12,MUTED,false),5,5);
+        if(directMode?direct.plan():managedSelected()){Button refresh=button(catalogLoading?"Consultando…":"Actualizar modelos",this::refreshModels,false);refresh.setEnabled(!catalogLoading);add(m,refresh,4,0);}
+        else add(m,button("Continuar con ChatGPT",this::accountPicker,true),4,0);
         add(content,m,0,12);
         LinearLayout note=card();add(note,text("Uso y límites",18,INK,true),0,4);add(note,text("Tu proveedor determina qué modelos y cuotas tienes. Nexora no compra créditos ni cambia a un proveedor de pago automáticamente.",13,MUTED,false),0,0);add(content,note,0,10);
         add(content,button("Volver a conexiones",()->show(3),false),0,8);
@@ -558,7 +560,7 @@ public class MainActivity extends Activity {
         add(content,button("Actualizar bandeja",()->{NotificationInboxService.refreshActive();show(5);},false),2,8);
         List<NotificationInboxService.Entry> entries=NotificationInboxService.snapshot();add(content,text("AVISOS ACTIVOS  •  "+entries.size(),12,TEAL,true),4,8);
         if(entries.isEmpty())add(content,text("Cuando llegue una notificación compatible aparecerá aquí. No se lee el historial de tus conversaciones.",14,MUTED,false),3,10);
-        add(content,text("Borradores con IA: solo mensajes individuales recientes, con aprobación para compartir el texto y revisión antes de responder. "+(config.paired()?"Usa tu agente configurado.":"Vincula tu cuenta de IA para generar un borrador."),13,MUTED,false),2,8);
+        add(content,text("Borradores con IA: solo mensajes individuales recientes, con aprobación para compartir el texto y revisión antes de responder. "+(directMode?(direct.plan()?"Usa tu plan de ChatGPT con aprobación individual.":"Autoriza el uso del plan ChatGPT para generar un borrador."):managedSelected()?"Usa tu agente configurado.":"Vincula tu cuenta de IA para generar un borrador."),13,MUTED,false),2,8);
         for(NotificationInboxService.Entry e:entries){LinearLayout card=card();add(card,text(NotificationInboxService.appLabel(e.pkg)+"   •   "+android.text.format.DateFormat.format("HH:mm",e.time),11,TEAL,true),0,5);add(card,text(e.title,17,INK,true),0,5);add(card,text(e.text,14,MUTED,false),0,8);
             if(e.canReply)add(card,button("Responder con revisión",()->manualReply(e),false),3,5);
             if(ReplyDraftPolicy.eligible(e.draftSnapshot(),System.currentTimeMillis())){
@@ -581,10 +583,17 @@ public class MainActivity extends Activity {
                 NotificationInboxService.clear();NotificationInboxService.refreshActive();show(screen);
             }catch(RuntimeException ex){notice(ex.getMessage());}}).show();
     }
+    private boolean draftAuthorized(){return directMode?direct.plan():managedSelected();}
+    private String draftStamp(){return directMode?direct.sessionStamp():"managed:"+config.sessionStamp();}
+    private String draftOrigin(){return directMode?ChatGptProtocol.RESOURCE:config.origin();}
+    private String draftModel(){return directMode?directRequestedModel():config.requestedModel();}
+    private boolean draftCurrent(NotificationInboxService.Entry e,int epoch,String stamp,String origin,ReplyDraftPolicy.Request request){
+        return epoch==draftEpoch&&draftAuthorized()&&directMode==request.official()&&ReplyDraftPolicy.sameSession(stamp,draftStamp())&&origin.equals(draftOrigin())&&request.model().equals(draftModel())&&notificationAccess()&&automations.allowedPackage(e.pkg)&&!automations.active()&&NotificationInboxService.isCurrentDraft(e);
+    }
     private String draftGate(NotificationInboxService.Entry e,int epoch,String stamp){
         if(screen!=5||draftEpoch!=epoch||isFinishing()||isDestroyed())return "Se canceló la revisión. Abre nuevamente el mensaje.";
-        if(!config.paired())return "Vincula tu cuenta de IA primero.";
-        if(!ReplyDraftPolicy.sameSession(stamp,config.sessionStamp()))return "La sesión cambió. Se descartó el borrador.";
+        if(!draftAuthorized())return "Vincula tu cuenta o autoriza el uso del plan de IA primero.";
+        if(!ReplyDraftPolicy.sameSession(stamp,draftStamp()))return "La sesión cambió. Se descartó el borrador.";
         if(!notificationAccess()||!automations.allowedPackage(e.pkg)||!NotificationInboxService.connected())return "El acceso a esta aplicación fue revocado.";
         if(automations.active())return "Detén tu regla automática antes de generar o enviar un borrador IA.";
         if(!NotificationInboxService.isCurrentDraft(e))return "El mensaje cambió, desapareció o ya no es reciente. Actualiza la bandeja.";
@@ -592,10 +601,10 @@ public class MainActivity extends Activity {
     }
     private void draftDialog(NotificationInboxService.Entry e){
         if(busy){notice("Espera a que termine la solicitud actual.");return;}
-        if(!config.paired()){
-            new AlertDialog.Builder(this).setTitle("Vincula tu cuenta de IA").setMessage("Los borradores personalizados requieren un servicio Nexora autorizado. Puedes responder manualmente sin vincular una cuenta.").setNegativeButton("Cancelar",null).setPositiveButton("Ir a conexiones",(d,w)->show(3)).show();return;
+        if(!draftAuthorized()){
+            new AlertDialog.Builder(this).setTitle("Vincula tu cuenta de IA").setMessage("Los borradores personalizados requieren un servicio Nexora autorizado o el uso del plan ChatGPT. Puedes responder manualmente sin vincular una cuenta.").setNegativeButton("Cancelar",null).setPositiveButton("Ir a conexiones",(d,w)->show(3)).show();return;
         }
-        final int epoch=++draftEpoch;final String stamp=config.sessionStamp();String blocked=draftGate(e,epoch,stamp);if(blocked!=null){notice(blocked);return;}
+        final int epoch=++draftEpoch;final String stamp=draftStamp();String blocked=draftGate(e,epoch,stamp);if(blocked!=null){notice(blocked);return;}
         LinearLayout panel=column();panel.setPadding(dp(20),dp(8),dp(20),dp(10));
         add(panel,text(NotificationInboxService.appLabel(e.pkg)+" · "+e.title,16,INK,true),0,5);
         add(panel,text("Mensaje seleccionado",12,TEAL,true),0,3);add(panel,text(e.text,15,INK,false),0,9);
@@ -607,8 +616,8 @@ public class MainActivity extends Activity {
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String reason=draftGate(e,epoch,stamp);if(reason!=null){notice(reason);dialog.dismiss();return;}
             try{
-                ReplyDraftPolicy.Request request=new ReplyDraftPolicy.Request(config.requestedModel(),e.text,style.getText().toString(),context.getText().toString());
-                final String origin=config.origin();dialog.dismiss();confirmDraftShare(e,epoch,stamp,origin,request);
+                ReplyDraftPolicy.Request request=new ReplyDraftPolicy.Request(draftModel(),e.text,style.getText().toString(),context.getText().toString(),directMode);
+                final String origin=draftOrigin();dialog.dismiss();confirmDraftShare(e,epoch,stamp,origin,request);
             }catch(IllegalArgumentException ex){notice(ex.getMessage());}
         }));dialog.show();
     }
@@ -625,22 +634,22 @@ public class MainActivity extends Activity {
     }
     private void generateDraft(NotificationInboxService.Entry e,int epoch,String stamp,String origin,ReplyDraftPolicy.Request request){
         String blocked=draftGate(e,epoch,stamp);if(blocked!=null){notice(blocked);return;}
-        if(busy||!origin.equals(config.origin())||!request.model().equals(config.requestedModel())){notice("La sesión o selección cambió. Revisa de nuevo.");return;}
+        if(busy||!draftCurrent(e,epoch,stamp,origin,request)){notice("La sesión o selección cambió. Revisa de nuevo.");return;}
         busy=true;drafting=true;show(5);
         worker.submit(()->{
             ReplyDraftPolicy.Result result=null;String failure=null;
             try{
-                if(epoch!=draftEpoch||!config.paired()||!ReplyDraftPolicy.sameSession(stamp,config.sessionStamp())||!origin.equals(config.origin())||!request.model().equals(config.requestedModel())||!notificationAccess()||!NotificationInboxService.isCurrentDraft(e))throw new java.io.IOException("La revisión dejó de estar vigente.");
-                String token=config.token();
-                // Do not retry, substitute a provider, or send any notification metadata.
-                if(epoch!=draftEpoch||!ReplyDraftPolicy.sameSession(stamp,config.sessionStamp())||!notificationAccess()||!NotificationInboxService.isCurrentDraft(e))throw new java.io.IOException("La revisión dejó de estar vigente.");
-                ReplyDraftPolicy.Result received=GatewayClient.replyDraft(origin,token,request);
-                // An authorized request may have started just before a remote revoke. Recheck
-                // the SAME bearer with the bridge after the model responds; never route to another account.
-                if(epoch!=draftEpoch||!ReplyDraftPolicy.sameSession(stamp,config.sessionStamp())||!notificationAccess()||!NotificationInboxService.isCurrentDraft(e))throw new java.io.IOException("La revisión dejó de estar vigente.");
-                if(!GatewayClient.health(origin,token).optBoolean("ready"))throw new java.io.IOException("La sesión ya no pudo verificarse.");
-                if(epoch!=draftEpoch||!ReplyDraftPolicy.sameSession(stamp,config.sessionStamp())||!notificationAccess()||!NotificationInboxService.isCurrentDraft(e))throw new java.io.IOException("La revisión dejó de estar vigente.");
-                result=received;
+                if(!draftCurrent(e,epoch,stamp,origin,request))throw new java.io.IOException("La revisión dejó de estar vigente.");
+                if(request.official())result=ChatGptClient.draft(direct,request,()->draftCurrent(e,epoch,stamp,origin,request));
+                else {
+                    String token=config.token();
+                    if(!draftCurrent(e,epoch,stamp,origin,request))throw new java.io.IOException("La revisión dejó de estar vigente.");
+                    ReplyDraftPolicy.Result received=GatewayClient.replyDraft(origin,token,request);
+                    if(!draftCurrent(e,epoch,stamp,origin,request))throw new java.io.IOException("La revisión dejó de estar vigente.");
+                    if(!GatewayClient.health(origin,token).optBoolean("ready"))throw new java.io.IOException("La sesión ya no pudo verificarse.");
+                    if(!draftCurrent(e,epoch,stamp,origin,request))throw new java.io.IOException("La revisión dejó de estar vigente.");
+                    result=received;
+                }
             }catch(Exception ex){failure=draftError(ex);}
             final ReplyDraftPolicy.Result completed=result;final String error=failure;
             runOnUiThread(()->{
@@ -648,7 +657,7 @@ public class MainActivity extends Activity {
                 if(screen!=5||epoch!=draftEpoch){show(screen);return;}
                 show(5);String reason=draftGate(e,epoch,stamp);
                 if(reason!=null){notice(reason);return;}
-                if(!origin.equals(config.origin())||!request.model().equals(config.requestedModel())){notice("La sesión o selección cambió. Se descartó el borrador.");return;}
+                if(!draftCurrent(e,epoch,stamp,origin,request)){notice("La sesión o selección cambió. Se descartó el borrador.");return;}
                 if(completed==null){new AlertDialog.Builder(this).setTitle("No se generó un borrador").setMessage(error+"\nNo se envió ninguna respuesta a WhatsApp.").setPositiveButton("Entendido",null).show();return;}
                 if(completed.needsReview()){new AlertDialog.Builder(this).setTitle("Revisión necesaria").setMessage("El agente no ofreció una respuesta segura. No se inventó ningún texto ni se envió nada. Puedes responder manualmente.").setPositiveButton("Entendido",null).show();return;}
                 replyEditor(e,completed.draft(),completed.selected(),epoch,stamp);
@@ -658,7 +667,7 @@ public class MainActivity extends Activity {
     private String draftError(Exception ex){
         if(ex instanceof java.net.SocketTimeoutException)return "El servicio tardó demasiado. No se reintentó automáticamente.";
         String message=ex.getMessage();
-        if(ex instanceof java.io.IOException&&message!=null&&(message.equals("La revisión dejó de estar vigente.")||message.equals("La sesión ya no pudo verificarse.")||message.equals("Tu servicio o agente aún no autoriza borradores con IA.")||message.equals("Acceso vencido o invitación no válida.")||message.equals("Demasiados intentos. Espera un momento.")||message.equals("El servicio devolvió un borrador no válido.")||message.equals("Respuesta demasiado grande.")||message.matches("No se pudo completar la conexión \\(\\d{3}\\)\\.")))return message;
+        if(ex instanceof java.io.IOException&&message!=null&&(message.equals("La revisión dejó de estar vigente.")||message.equals("La sesión ya no pudo verificarse.")||message.equals("Tu servicio o agente aún no autoriza borradores con IA.")||message.equals("Acceso vencido o invitación no válida.")||message.equals("Demasiados intentos. Espera un momento.")||message.equals("El servicio devolvió un borrador no válido.")||message.equals("Respuesta demasiado grande.")||message.equals(ChatGptProtocol.usageError())||message.matches("No se pudo completar la conexión \\(\\d{3}\\)\\.")))return message;
         return "No se pudo generar un borrador seguro. Comprueba tu conexión y permisos.";
     }
     private void manualReply(NotificationInboxService.Entry e){replyEditor(e,"","",-1,"");}
@@ -712,16 +721,67 @@ public class MainActivity extends Activity {
         ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Tu espacio",28,INK,true),2,4);add(content,text("Personaliza cómo te acompaña Nexora.",14,MUTED,false),0,12);
         LinearLayout account=card();add(account,text("Cuenta y asistente",18,INK,true),0,5);
-        add(account,text(config.paired()?(sessionVerified?"Sesión de Nexora verificada":"Cuenta vinculada · aún sin verificar"):"Sin cuenta vinculada",15,config.paired()?TEAL:MUTED,true),0,7);
-        add(account,text("Nexora gestiona la conexión al motor de IA. La autorización de ChatGPT/Codex se realiza con el proveedor oficial para cada cuenta.",13,MUTED,false),0,6);
-        if(!config.paired())add(account,button("Vincular mi cuenta",this::pairDialog,true),4,0);
-        else{add(account,button("Comprobar mi conexión",this::checkSession,true),4,6);add(account,button("Cerrar sesión",this::disconnect,false),0,0);}
+        add(account,text(directMode?direct.label():managedSelected()?"OpenClaw · servicio privado":"Sin cuenta vinculada",15,directMode||managedSelected()?TEAL:MUTED,true),0,7);
+        if(directMode)add(account,text(direct.plan()?"Las solicitudes elegibles usan tu plan de ChatGPT.":"Identidad verificada; uso del plan no autorizado.",13,MUTED,false),0,6);
+        add(account,button(directMode?"Cambiar cuenta o renovar":"Continuar con ChatGPT",this::accountPicker,true),4,6);
+        if(directMode){add(account,button("Uso de mi plan",()->openOfficial("https://chatgpt.com/settings/usage"),false),0,6);add(account,button("Cerrar sesión ChatGPT",this::logoutDirect,false),0,6);}
+        add(account,button("Conexión avanzada · OpenClaw",this::advancedConnection,false),0,0);
         add(content,account,0,10);add(content,button("Modelos y modo automático",this::openModels,false),0,10);
         LinearLayout c=card();add(c,text("Personalización",18,INK,true),0,6);EditText name=field(config.name(),"Nombre del asistente",false);name.setInputType(InputType.TYPE_CLASS_TEXT);add(c,text("¿Cómo quieres llamarme?",13,MUTED,false),0,5);add(c,name,0,8);
         Switch voice=new Switch(this);voice.setText("Leer respuestas en voz alta");voice.setTextColor(INK);voice.setChecked(config.speak());add(c,voice,0,8);add(c,button("Guardar preferencias",()->{config.saveProfile(name.getText().toString(),voice.isChecked());notice("Preferencias guardadas.");show(4);},true),4,0);add(content,c,0,10);
         LinearLayout privacy=card();add(privacy,text("Permisos y privacidad",18,INK,true),0,6);add(privacy,text("Las tareas se guardan en el teléfono. Solo las aplicaciones que habilites pueden aportar notificaciones. Únicamente se comparte un mensaje cuando apruebas expresamente generar un borrador IA. Solo una regla temporal de texto fijo puede actuar en segundo plano. No escuchamos en segundo plano.",14,MUTED,false),0,8);
         add(privacy,button("Asistente digital de Android",()->{try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception e){notice("Busca Asistente digital en Ajustes.");}},false),3,0);add(content,privacy,0,10);
-        add(content,text("Nexora Assistant  •  0.9 Preview\nLa vinculación de IA requiere un servicio administrado activo. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
+        add(content,text("Nexora Assistant  •  0.10 Preview\nChatGPT usa la autorización oficial; OpenClaw es una conexión avanzada independiente. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
+    }
+        private String directManualModel(){try{JSONObject a=direct.active();return a==null?"":a.optString("manual");}catch(Exception e){return "";}}
+    private String directRequestedModel(){return config.automatic()?"auto":directManualModel();}
+    private String safeFailure(Exception e){String m=e.getMessage();return m!=null&&e.getClass()==java.io.IOException.class?m:"Comprueba la conexión oficial.";
+    }
+    private void openOfficial(String url){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notice("No hay navegador disponible.");}}
+    private void accountPicker(){
+        if(busy||catalogLoading){notice("Espera a que termine la solicitud actual.");return;}
+        try{
+            ArrayList<JSONObject> accounts=direct.list();if(accounts.isEmpty()){startLogin(null);return;}
+            ArrayList<String> labels=new ArrayList<>();for(JSONObject a:accounts)labels.add(a.optString("email","Cuenta ChatGPT")+" · "+ChatGptAccounts.suffix(a.getString("client")));
+            labels.add("Añadir otra cuenta de ChatGPT");
+            new AlertDialog.Builder(this).setTitle("Continúa con tu cuenta").setItems(labels.toArray(new String[0]),(d,w)->startLogin(w==accounts.size()?null:accounts.get(w))).setNegativeButton("Cancelar",null).show();
+        }catch(Exception e){notice("No se pudo abrir el almacén seguro de cuentas.");}
+    }
+    private void resetAiView(){
+        draftEpoch++;history.clear();chatDraft="";sessionVerified=false;modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;if(tts!=null)tts.stop();
+    }
+    private void startLogin(JSONObject account){
+        if(busy||catalogLoading)return;busy=true;final int gen=++requestGeneration;
+        AlertDialog waiting=new AlertDialog.Builder(this).setTitle("Continúa en ChatGPT").setMessage("Autoriza Nexora en el navegador oficial y vuelve aquí. Nunca escribas tu contraseña en Nexora. Puedes cancelar o esperar hasta diez minutos.").setNegativeButton("Cancelar",(d,w)->cancelLogin()).setOnCancelListener(d->cancelLogin()).create();waiting.show();
+        worker.submit(()->{
+            try(ChatGptLogin flow=new ChatGptLogin(account==null?ChatGptProtocol.DYNAMIC:account.getString("client"),direct.host())){
+                login=flow;if(gen!=requestGeneration){flow.close();return;}
+                final String url=flow.attempt.authorization();
+                runOnUiThread(()->{if(isDestroyed()||gen!=requestGeneration){flow.close();return;}try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){flow.close();notice("No hay navegador disponible.");}});
+                JSONObject validated=flow.finish(account);
+                if(gen!=requestGeneration){ChatGptClient.revoke(validated);return;}
+                runOnUiThread(()->{if(isDestroyed()||gen!=requestGeneration){try{worker.submit(()->ChatGptClient.revoke(validated));}catch(RejectedExecutionException ignored){}return;}waiting.dismiss();login=null;busy=false;
+                    try{boolean first=direct.account(validated.getString("client"))==null;direct.activate(validated);getPreferences(MODE_PRIVATE).edit().putBoolean("prefer_managed",false).apply();directMode=true;resetAiView();show(4);
+                        if(direct.plan()&&first){new AlertDialog.Builder(this).setTitle("Tu cuenta está conectada").setMessage("Las solicitudes elegibles usan tu plan de ChatGPT. Abre Modelos para conocer lo que autoriza tu cuenta. Nexora no compra créditos automáticamente.").setPositiveButton("Ver modelos",(d,w)->openModels()).setNegativeButton("Ahora no",null).show();}
+                        else if(!direct.plan())notice("Identidad verificada. El uso de tu plan no se autorizó.");else openModels();}
+                    catch(Exception e){notice("No se pudo guardar la sesión segura.");}
+                });
+            }catch(Exception e){runOnUiThread(()->{if(isDestroyed()||gen!=requestGeneration)return;login=null;busy=false;waiting.dismiss();notice("No se completó la conexión. "+safeFailure(e));show(screen);});}
+        });
+    }
+    private void cancelLogin(){requestGeneration++;ChatGptLogin pending=login;login=null;if(pending!=null)pending.close();busy=false;notice("Autorización cancelada.");show(screen);}
+    private void logoutDirect(){
+        if(busy||catalogLoading){notice("Espera a que termine la solicitud actual.");return;}
+        new AlertDialog.Builder(this).setTitle("Cerrar sesión de ChatGPT").setMessage("Se borrarán los tokens de esta cuenta del dispositivo. Tus tareas y otros registros de cuenta se conservan.").setNegativeButton("Cancelar",null).setPositiveButton("Cerrar sesión",(d,w)->{
+            busy=true;int gen=++requestGeneration;worker.submit(()->{boolean revoked=false,cleared=false;try{JSONObject a=direct.active();if(a!=null){revoked=ChatGptClient.revoke(a);direct.signOut(a.getString("client"));cleared=true;}}catch(Exception ignored){}
+                final boolean remote=revoked,local=cleared;runOnUiThread(()->{if(gen!=requestGeneration||isDestroyed())return;busy=false;if(!local){notice("No se pudo borrar la sesión. Desconecta Nexora desde ChatGPT.");return;}directMode=false;getPreferences(MODE_PRIVATE).edit().putBoolean("prefer_managed",false).apply();resetAiView();show(4);if(!remote)new AlertDialog.Builder(this).setTitle("Sesión borrada de Nexora").setMessage("No se confirmó la revocación remota. Puedes desconectar la aplicación en Ajustes de ChatGPT.").setPositiveButton("Abrir ajustes",(x,y)->openOfficial("https://chatgpt.com/settings/usage")).setNegativeButton("Cerrar",null).show();});
+            });
+        }).show();
+    }
+    private void advancedConnection(){
+        if(busy||catalogLoading){notice("Espera a que termine la solicitud actual.");return;}
+        ArrayList<String> options=new ArrayList<>();if(config.paired()){options.add("Usar OpenClaw guardado");options.add("Verificar conexión OpenClaw");options.add("Desconectar OpenClaw");}options.add("Vincular servicio con invitación");
+        new AlertDialog.Builder(this).setTitle("OpenClaw · modo avanzado").setItems(options.toArray(new String[0]),(d,w)->{String choice=options.get(w);if(choice.startsWith("Usar")){directMode=false;getPreferences(MODE_PRIVATE).edit().putBoolean("prefer_managed",true).apply();resetAiView();show(4);}else if(choice.startsWith("Verificar"))checkSession();else if(choice.startsWith("Desconectar"))disconnect();else pairDialog();}).setNegativeButton("Cancelar",null).show();
     }
     private void pairDialog(){
         EditText invite=field("","Código de invitación Nexora",true);
@@ -735,11 +795,11 @@ public class MainActivity extends Activity {
     private void pair(ManagedInvite invite){
         if(busy){notice("Espera a que termine la solicitud actual.");return;}busy=true;final int generation=++requestGeneration;notice("Vinculando tu cuenta…");
         worker.submit(()->{try{JSONObject response=GatewayClient.exchange(invite.origin,invite.code);String token=response.getString("token"),model=response.getString("agent");if(token.length()<32)throw new IllegalStateException();
-            runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;try{config.save(invite.origin,model,config.name(),token,config.speak());config.markManaged();sessionVerified=false;busy=false;history.clear();notice("Vinculación guardada.");modelCatalog=new JSONArray();lastRoute="";openModels();}catch(Exception e){busy=false;notice("No se pudo guardar la sesión de forma segura.");}});
+            runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;try{config.save(invite.origin,model,config.name(),token,config.speak());config.markManaged();getPreferences(MODE_PRIVATE).edit().putBoolean("prefer_managed",true).apply();directMode=false;sessionVerified=false;busy=false;history.clear();notice("Vinculación guardada.");modelCatalog=new JSONArray();lastRoute="";openModels();}catch(Exception e){busy=false;notice("No se pudo guardar la sesión de forma segura.");}});
         }catch(Exception e){runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;busy=false;notice(e instanceof java.io.IOException?e.getMessage():"No se pudo vincular la cuenta.");});}});
     }
     private void checkSession(){if(busy||!config.paired())return;busy=true;final int generation=++requestGeneration;worker.submit(()->{try{JSONObject data=GatewayClient.health(config.origin(),config.token());if(!data.optBoolean("ready"))throw new java.io.IOException();
-        runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;busy=false;sessionVerified=true;notice("Sesión Nexora verificada. El proveedor se comprueba al conversar.");show(4);});
+        runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;busy=false;sessionVerified=!directMode;notice("Sesión Nexora verificada. El proveedor se comprueba al conversar.");show(4);});
         }catch(Exception e){runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;busy=false;sessionVerified=false;notice("No se pudo verificar. Comprueba tu conexión.");show(4);});}});
     }
     private void disconnect(){new AlertDialog.Builder(this).setTitle("Cerrar sesión").setMessage("Se eliminarán la sesión y conversación de este teléfono. Tus tareas locales se conservan.").setNegativeButton("Cancelar",null).setPositiveButton("Cerrar sesión",(d,w)->{
@@ -748,7 +808,7 @@ public class MainActivity extends Activity {
         busy=true;final int generation=++requestGeneration;worker.submit(()->{try{GatewayClient.revoke(config.origin(),config.token());runOnUiThread(()->{if(!isDestroyed()&&generation==requestGeneration)clearSession();});}
         catch(Exception e){runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;busy=false;new AlertDialog.Builder(this).setTitle("No se pudo revocar en el servidor").setMessage("Puedes borrar la sesión local, pero el acceso del servidor puede seguir vigente hasta que expire.").setNegativeButton("Cancelar",null).setPositiveButton("Borrar localmente",(x,y)->clearSession()).show();});}});
     }).show();}
-    private void clearSession(){requestGeneration++;draftEpoch++;busy=false;sessionVerified=false;config.disconnect();modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;history.clear();if(tts!=null)tts.stop();show(4);}
+    private void clearSession(){getPreferences(MODE_PRIVATE).edit().putBoolean("prefer_managed",false).apply();directMode=direct.signedIn();requestGeneration++;draftEpoch++;busy=false;sessionVerified=false;config.disconnect();modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;history.clear();if(tts!=null)tts.stop();show(4);}
     private void notice(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
-    @Override protected void onDestroy(){requestGeneration++;worker.shutdownNow();if(tts!=null)tts.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){requestGeneration++;if(login!=null)login.close();worker.shutdownNow();if(tts!=null)tts.shutdown();super.onDestroy();}
 }

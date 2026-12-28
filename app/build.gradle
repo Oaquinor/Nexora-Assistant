@@ -8,15 +8,15 @@ android {
         applicationId 'com.ojunny.nexora'
         minSdk 26
         targetSdk 35
-        versionCode 9
-        versionName "0.9.0-preview"
+        versionCode 10
+        versionName "0.10.0-preview"
         buildConfigField "boolean", "FAST_FOLLOWUP_QA", fastFollowupQa.toString()
     }
-    buildTypes { debug { applicationIdSuffix = fastFollowupQa ? ".preview09qa" : ".preview09" } }
+    buildTypes { debug { applicationIdSuffix = fastFollowupQa ? ".preview10qa" : ".preview10" } }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
     buildFeatures { buildConfig true }
 }
-dependencies { testImplementation 'junit:junit:4.13.2' }
+dependencies { testImplementation 'junit:junit:4.13.2'; testImplementation 'org.json:json:20240303' }

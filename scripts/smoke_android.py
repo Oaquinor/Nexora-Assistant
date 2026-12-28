@@ -1,7 +1,7 @@
 """Smoke test on an authorized synthetic AVD. No real notifications, accounts or messages."""
 import os,re,subprocess,time,xml.etree.ElementTree as ET
 from pathlib import Path
-P="com.ojunny.nexora.preview09"
+P="com.ojunny.nexora.preview10"
 OUT=Path(os.environ.get("NEXORA_SMOKE_OUT","smoke-results"));OUT.mkdir(exist_ok=True)
 def adb(*args):
     return subprocess.check_output(["adb",*args], timeout=45)
@@ -172,7 +172,7 @@ def main():
         adb("shell","settings","put","global",setting,"0")
     adb("shell","wm","size","720x1536");adb("shell","wm","density","320")
     launch();contains("NEXORA");shot("01-inicio")
-    choose("Conexiones");contains("Cuenta de IA sin vincular");shot("02-conexiones")
+    choose("Conexiones");contains("Conecta tu cuenta");shot("02-conexiones")
     choose("Modelos y modo automático");contains("Inteligencia a tu medida");contains("Selección manual bloqueada");shot("02a-modelos-auto")
     choose("Modo automático");contains("Vincula tu cuenta para habilitar la selección.");shot("02b-modelos-manual")
     assert any(n.get("text","").startswith("Agente predeterminado") and n.get("enabled")=="false" for n in dump().iter("node"))

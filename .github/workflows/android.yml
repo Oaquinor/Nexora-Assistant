@@ -35,9 +35,9 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
       - name: Verify distributed package and compile separate accelerated QA APK
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview09'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview10'"
           gradle --no-daemon :app:assembleDebug -PnexoraFastFollowupQa=true
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview09qa'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview10qa'"
       - uses: actions/upload-artifact@v4
         with:
           name: Nexora-Fast-Followup-TEST-ONLY
@@ -95,6 +95,8 @@ jobs:
           bash scripts/build-qa-notification.sh
           python3 scripts/smoke_android.py
           python3 scripts/smoke_design.py
+          bash scripts/build-qa-login.sh
+          python3 scripts/smoke_login.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

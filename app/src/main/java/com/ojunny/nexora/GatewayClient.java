@@ -41,7 +41,7 @@ final class GatewayClient {
         }finally{c.disconnect();}
     }
     static ReplyDraftPolicy.Result replyDraft(String origin,String token,ReplyDraftPolicy.Request input)throws Exception{
-        if(token==null||token.isEmpty())throw new IOException("Vincula tu cuenta de IA primero.");
+        if(input.official()||token==null||token.isEmpty())throw new IOException("Vincula tu cuenta de IA primero.");
         JSONObject payload=new JSONObject().put("model",input.model()).put("message",input.message()).put("style",input.style()).put("context",input.context());
         JSONObject response=request(origin,"/v1/replies/draft",token,payload);
         Object review=response.opt("needs_review");Object raw=response.opt("draft");JSONObject selected=response.optJSONObject("selected");

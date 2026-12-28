@@ -50,7 +50,7 @@ def screens(width,height):
     ui.choose("Flujos");ui.contains("Centro de automatización");ui.contains_scroll("Configurar respuestas")
     ui.contains_scroll("Mis rutinas");check_visible(width,height);ui.shot("design-"+str(width)+"-flujos")
     ui.choose("Mi día");ui.contains("Mi día");ui.contains_scroll("QA responsive");check_visible(width,height);ui.shot("design-"+str(width)+"-mi-dia")
-    ui.choose("Conexiones");ui.contains("Cuenta de IA sin vincular");ui.contains_scroll("Modelos y modo automático");check_visible(width,height);ui.shot("design-"+str(width)+"-conexiones")
+    ui.choose("Conexiones");ui.contains("Conecta tu cuenta");ui.contains_scroll("Modelos y modo automático");check_visible(width,height);ui.shot("design-"+str(width)+"-conexiones")
     ui.choose("Modelos y modo automático",scroll=True);ui.contains_scroll("Selección manual bloqueada")
     ui.shot("design-"+str(width)+"-modelos")
     ui.choose("Mi día");ui.choose("Asistente proactivo");ui.contains("Asistente proactivo");ui.shot("design-"+str(width)+"-proactivo")
@@ -60,7 +60,7 @@ def launcher_icon():
     ui.adb("shell","input","keyevent","3");time.sleep(1)
     ui.adb("shell","input","swipe","390","1510","390","325","450");time.sleep(1)
     for _ in range(5):
-        if any("Nexora 0.9" in (n.get("text","")+" "+n.get("content-desc","")) for n in nodes()):
+        if any("Nexora 0.10" in (n.get("text","")+" "+n.get("content-desc","")) for n in nodes()):
             ui.shot("design-launcher-icon");return
         ui.adb("shell","input","swipe","390","1400","390","650","400");time.sleep(.5)
     ui.shot("design-launcher-not-found")

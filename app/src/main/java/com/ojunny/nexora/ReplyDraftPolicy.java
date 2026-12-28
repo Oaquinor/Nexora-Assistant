@@ -17,9 +17,10 @@ final class ReplyDraftPolicy {
     static boolean sameSession(String reviewedStamp,String currentStamp){
         return nonempty(reviewedStamp)&&reviewedStamp.equals(currentStamp);
     }
-    record Request(String model,String message,String style,String context){
+    record Request(String model,String message,String style,String context,boolean official){
+        Request(String model,String message,String style,String context){this(model,message,style,context,false);}
         Request {
-            if(model==null||!model.matches("auto|openclaw(?:/[A-Za-z0-9_.-]{1,64})?"))throw new IllegalArgumentException("Agente no permitido.");
+            if(model==null||!model.matches(official?"[A-Za-z0-9._-]{1,128}":"auto|openclaw(?:/[A-Za-z0-9_.-]{1,64})?"))throw new IllegalArgumentException("Agente no permitido.");
             if(!nonempty(message)||message.length()>MESSAGE_MAX)throw new IllegalArgumentException("Mensaje no compatible.");
             if(style==null||style.length()>STYLE_MAX||context==null||context.length()>CONTEXT_MAX)throw new IllegalArgumentException("Revisa la longitud de tono y contexto.");
             // Preserve the exact content reviewed by the user, including deliberately entered whitespace.

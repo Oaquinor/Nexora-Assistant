@@ -1,6 +1,6 @@
 # Nexora Assistant
 
-**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Preview 0.9 para pruebas privadas.
+**Tu inteligencia, conectada.** Asistente personal nativo para Android + OpenClaw. Preview 0.10 para pruebas privadas.
 
 ## Lo que incluye
 - Asistente conversacional con texto, dictado por el reconocedor de voz de Android (según disponibilidad del dispositivo) y lectura TTS.
@@ -74,3 +74,9 @@ Interfaz nativa revisada con icono adaptativo (círculo y forma del launcher de 
 En **Inicio → Modo reunión** se elige una conversación de WhatsApp compatible que esté activa y autorizada. Nexora se presenta como asistente antes de la respuesta exacta revisada por el usuario; se define duración (15 min, 1 o 4 horas) y se puede detener en cualquier momento. No se habilita para todos los contactos, no atiende llamadas de voz desde la APK ni genera automáticamente respuestas contextuales con IA. La prueba física y el proveedor real siguen pendientes.
 
 La recepción de telefonía se desarrolla como una ruta independiente, apagada y sin servicio desplegado. El piloto de voz por turnos permite al llamante aceptar la transcripción y dejar un mensaje cuando el dueño ha activado la recepción. Requiere número autorizado y configuración, y todavía no existe conexión Android→operador de telefonía. Documentación y escenarios de pruebas: [Recepción de llamadas](docs/VOICE-RECEPTION-PILOT.md).
+
+### 0.10 Preview — continuar con ChatGPT sin invitación
+
+El inicio de sesión principal usa la autorización oficial de ChatGPT para el cliente personal/local. Pulsa **Continuar con ChatGPT**, autoriza en el navegador del sistema y vuelve a Nexora. No necesitas conseguir invitaciones ni configurar el motor para conversar directamente en el teléfono. La autorización de identidad y permiso de uso del plan son independientes. El catálogo se solicita a la cuenta autorizada, no se suponen modelos disponibles ni se utilizan otros proveedores automáticamente. También se pueden solicitar borradores de una notificación compatible mediante revisión del texto exacto y confirmación posterior antes del envío. Las acciones locales funcionan sin cuenta IA.
+
+OpenClaw permanece disponible como conexión privada avanzada para tareas remotas, sin transmitirle credenciales de ChatGPT desde el teléfono. La recepción de llamadas sigue siendo piloto separado, no una llamada real desde la APK. Consulta [inicio de sesión, privacidad y QA](docs/ANDROID-LOGIN-010.md). La integración se prueba con fixtures sintéticos; la cuenta real requiere autorización del propio usuario. Esta preview local no habilita un servicio comercial alojado.
