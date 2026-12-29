@@ -161,7 +161,7 @@ public class MainActivity extends Activity {
             }
             if(reminderClarification!=null){
                 LinearLayout clarification=card();add(clarification,text("FALTA UN DATO",12,TEAL,true),0,4);
-                add(clarification,text(reminderClarification.questionText(),15,INK,false),0,5);
+                add(clarification,text("Responde aquí para completar el recordatorio.",14,MUTED,false),0,5);
                 add(clarification,button("Cancelar recordatorio",this::cancelLocal,false),0,0);add(chatRows,clarification,0,8);
             }
             if(pendingCommand!=null||pendingChatReminder!=null){

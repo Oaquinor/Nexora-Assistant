@@ -79,12 +79,29 @@ def speech_fixture(action):
             resolved=resolution()
         assert is_fixture(resolved) or is_chooser(resolved),"Refusing to open any real speech recognizer"
         ui.choose("Dictar comando por voz")
-        if is_chooser(resolved):
-            ui.choose("Nexora QA Dictado")
-            # Android may ask whether this association is for one time or always.
-            nodes=list(ui.dump().iter("node"))
-            if not any("Dictado sintético QA" in n.get("text","") for n in nodes):
-                ui.choose("Just once")
+        selected_row=False;confirmed_once=False;last=None
+        for _ in range(10):
+            last=ui.dump();nodes=list(last.iter("node"))
+            # The exact fixture activity is definitive even if shell's generic resolver did
+            # not know the previous per-caller preferred activity.
+            if any(n.get("package")==package and "Dictado sintético QA" in n.get("text","") for n in nodes):
+                break
+            android=[n for n in nodes if n.get("package")=="android"]
+            # Android's second chooser invocation may prefer the fixture and show its
+            # *application* label (not activity label) in this title. Never click Always.
+            fixture_title=any(n.get("resource-id")=="android:id/title" and n.get("text") in (
+                "Complete action using Nexora QA Browser","Complete action using Nexora QA Dictado") for n in android)
+            once=next((n for n in android if n.get("resource-id")=="android:id/button_once" and n.get("text")=="Just once"),None)
+            row=next((n for n in android if n.get("text") in ("Nexora QA Dictado","Nexora QA Browser") and n.get("bounds")!="[0,0][0,0]"),None)
+            if is_chooser(resolved) and fixture_title and once is not None and not confirmed_once:
+                x1,y1,x2,y2=map(int,re.findall(r"\d+",once.get("bounds","")));ui.adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2));confirmed_once=True
+            elif is_chooser(resolved) and row is not None and not selected_row and not confirmed_once:
+                x1,y1,x2,y2=map(int,re.findall(r"\d+",row.get("bounds","")));ui.adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2));selected_row=True
+            time.sleep(.6)
+        else:
+            ui.shot("failure-speech-fixture")
+            if last is not None:(ui.OUT/"failure-speech-hierarchy.xml").write_bytes(ui.ET.tostring(last,encoding="utf-8"))
+            raise AssertionError("Expected exact synthetic speech fixture or verified Android chooser; no recognizer selected")
         ui.contains("Dictado sintético QA")
         ui.choose(action);time.sleep(.5)
     finally:

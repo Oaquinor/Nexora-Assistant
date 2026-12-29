@@ -38,10 +38,27 @@ def shot(name):
     (OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
 def launch():
     adb("shell","am","start","-W","-n",P+"/com.ojunny.nexora.MainActivity");time.sleep(1)
+def ime_visible():
+    # ADB's read-only introspection may transiently exit 255 on the hosted emulator.
+    # Retry only this observation, never the input action itself.
+    last=None
+    for attempt in range(4):
+        try:
+            raw=adb("shell","dumpsys","input_method").decode(errors="replace")
+            flags=re.findall(r"\bmInputShown=(true|false)\b",raw)
+            if flags:return "true" in flags
+            last=RuntimeError("IME visibility marker unavailable")
+        except subprocess.SubprocessError as e:last=e
+        time.sleep(.6*(attempt+1))
+    raise AssertionError("Unable to verify Android IME state after read-only retries") from last
 def hide_ime():
-    ime=adb("shell","dumpsys","input_method").decode(errors="replace")
-    if re.search(r"\bmInputShown=true\b",ime):
-        adb("shell","input","keyevent","4");time.sleep(.5)
+    if not ime_visible():return
+    adb("shell","input","keyevent","4") # one deliberate Back, never repeated
+    for _ in range(4):
+        time.sleep(.5)
+        if not ime_visible():return
+    shot("failure-ime-visible")
+    raise AssertionError("Android IME remained visible after Back")
 def routine_task(title):
     choose("Agregar paso");choose("Añadir una tarea")
     adb("shell","input","text",title.replace(" ","%s"));contains(title);hide_ime();choose("Añadir")
