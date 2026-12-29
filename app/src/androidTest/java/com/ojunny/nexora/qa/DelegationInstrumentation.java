@@ -52,6 +52,17 @@ public final class DelegationInstrumentation extends Instrumentation {
         Method present=activity.getClass().getDeclaredMethod("presentDelegation",planClass,String.class);present.setAccessible(true);
         step(()->{try{mode.setBoolean(activity,true);present.invoke(activity,proposal,"Encargo ficticio de control QA");}catch(Exception e){throw new AssertionError(e);}});
     }
+    private void assertAlarmManager()throws Exception{
+        // Instrumentation can finish by terminating its process. Verify the real
+        // system registration while the reviewed plan is still live.
+        try(InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand("dumpsys alarm"));
+            ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[8192];int n;while((n=in.read(b))>=0){if(out.size()+n>4*1024*1024)throw new AssertionError("Alarm dump exceeded bound");out.write(b,0,n);}
+            String all=out.toString("UTF-8"),action="com.ojunny.nexora.TASK_REMINDER",pkg=getTargetContext().getPackageName();
+            int at=all.indexOf(action);while(at>=0){if(all.substring(Math.max(0,at-700),Math.min(all.length(),at+700)).contains(pkg))return;at=all.indexOf(action,at+action.length());}
+            throw new AssertionError("Android AlarmManager has no matching scheduled task");
+        }
+    }
     private void screenshot(String name)throws Exception{
         Bitmap image=getUiAutomation().takeScreenshot();check(image!=null,"Screenshot unavailable");
         try(FileOutputStream out=getTargetContext().openFileOutput(name+".png",Context.MODE_PRIVATE)){check(image.compress(Bitmap.CompressFormat.PNG,100,out),"Screenshot failed");}finally{image.recycle();}
@@ -144,7 +155,7 @@ public final class DelegationInstrumentation extends Instrumentation {
             check(!id.isEmpty(),"Reminder task missing");long alarm=ctx.getSharedPreferences("task_reminders",Context.MODE_PRIVATE).getLong("due_"+id,0);check(alarm>System.currentTimeMillis(),"Reminder missing");
             final String expectedId=id; check(ctx.getSharedPreferences("task_reminders",Context.MODE_PRIVATE).getString("state_"+expectedId,"").equals("scheduled"),"Reminder not scheduled");
             step(()->check(find(activity.getWindow().getDecorView(),"Confirmar plan")==null,"Old confirmation remains actionable"));check(tasks().length()==2,"Duplicate tasks");
-            progress("QA: batch saved, reminder verified");screenshot("delegation-result");
+            assertAlarmManager();progress("QA: batch saved, real Android AlarmManager registration verified");screenshot("delegation-result");
             // The parser rejects arbitrary action types before they get to the review surface.
             Method parse=planClass.getDeclaredMethod("parse",String.class,ZonedDateTime.class);parse.setAccessible(true);
             try{parse.invoke(null,"{\"kind\":\"android\",\"type\":\"send\",\"arg\":\"x\"}",ZonedDateTime.now());throw new AssertionError("Unsupported action parsed");}catch(InvocationTargetException rejected){check(rejected.getCause() instanceof JSONException,"Unexpected failure");}
