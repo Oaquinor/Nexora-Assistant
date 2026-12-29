@@ -30,12 +30,12 @@ public class MainActivity extends Activity {
     private ChatGptAccounts direct; private volatile ChatGptLogin login; private volatile boolean directMode; private boolean managedSelected(){return !directMode&&config.paired()&&getPreferences(MODE_PRIVATE).getBoolean("prefer_managed",true);} private SecureConfig config; private TaskStore tasks; private AutomationStore automations; private boolean pendingTorch,pendingTorchChat; private boolean sessionVerified=false; private LinearLayout root,body,chatRows; private ScrollView chatScroll;
     private EditText input; private TextView connection; private View send,conversationReset,conversationFooter; private String chatDraft="";
     private Conversation history=new Conversation();private ConversationVault vault;private String chatScope="",partialText="";private TextView streamingText;
-    private ConversationRequest chatRequest;private LocalCommand pendingCommand;private SpanishClarification.Draft pendingChatReminder,reminderClarification;
+    private ConversationRequest chatRequest,providerProbe;private String probeScope="",probeStatus="";private long probeCheckedAt;private LocalCommand pendingCommand;private SpanishClarification.Draft pendingChatReminder,reminderClarification;
     private boolean awaitingChatPermission,historyWarning,delegationMode;
-    private List<DeviceCalendar.Calendar> deviceCalendars=List.of();
+    private List<DeviceCalendar.Calendar> deviceCalendars=Collections.emptyList();
     private DeviceCalendar.Calendar selectedCalendar;private DeviceCalendar.Agenda localAgenda;
     private boolean calendarLoading,calendarToday;private String calendarStatus="";private int calendarEpoch;
-    private void clearCalendar(){calendarEpoch++;calendarLoading=false;deviceCalendars=List.of();selectedCalendar=null;localAgenda=null;calendarStatus="";}
+    private void clearCalendar(){calendarEpoch++;calendarLoading=false;deviceCalendars=Collections.emptyList();selectedCalendar=null;localAgenda=null;calendarStatus="";}
 
     private DelegationPlan pendingDelegation;private String delegationClarification="";private Button delegationToggle;
     private void clearDelegation(){pendingDelegation=null;delegationClarification="";delegationMode=false;}
@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
     }
     private String connectionLabel(){
         if(chatRunning())return "● "+(partialText.isEmpty()?"Consultando…":"Recibiendo respuesta…");
-        if(directMode)return direct.plan()?"● ChatGPT · plan autorizado":"● ChatGPT · solo identidad";
+        if(directMode)return direct.plan()?sessionVerified?"● ChatGPT · respuesta comprobada":"● ChatGPT · plan autorizado":"● ChatGPT · solo identidad";
         return managedSelected()?(sessionVerified?"● OpenClaw · sesión verificada":"● OpenClaw · por verificar"):"● Modo local · sin cuenta";
     }
     private void chat(){
@@ -140,9 +140,11 @@ public class MainActivity extends Activity {
         LinearLayout composer=row();composer.setGravity(Gravity.BOTTOM);input=new EditText(this);input.setTextColor(INK);input.setHintTextColor(MUTED);input.setHint(delegationMode?"Describe el encargo…":"Pide algo a "+config.name()+"…");input.setContentDescription("Escribe un mensaje");input.setTextSize(16);input.setTypeface(typeface(400));input.setMaxLines(4);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setPadding(dp(14),dp(11),dp(14),dp(11));input.setMinimumHeight(dp(48));input.setBackground(outline(PANEL,24,DesignPolicy.BORDER));input.setText(chatDraft);composer.addView(input,new LinearLayout.LayoutParams(0,-2,1));
         ImageButton mic=iconButton("mic","Dictar comando por voz",this::listen,false);LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(dp(48),dp(48));mp.leftMargin=dp(6);composer.addView(mic,mp);
         send=iconButton("send","Enviar mensaje",()->{if(chatRunning())cancelChat();else submit();},true);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(48),dp(48));sp.leftMargin=dp(6);composer.addView(send,sp);add(body,composer,6,0);
-        LinearLayout lower=row();conversationFooter=lower;TextView hint=text(vault.enabled()?"Historial cifrado en este teléfono":"Historial no guardado",11,MUTED,false);hint.setPadding(dp(6),0,dp(4),0);lower.addView(hint,new LinearLayout.LayoutParams(0,-2,1));
-        conversationReset=button("＋  Nueva conversación",this::newConversation,false);lower.addView(conversationReset,new LinearLayout.LayoutParams(-2,-2));
-        LinearLayout controls=column();controls.addView(lower);delegationToggle=button(delegationMode?"Modo encargo activo · volver a conversar":"✦  Delegar con IA",this::toggleDelegation,delegationMode);add(controls,delegationToggle,3,0);conversationFooter=controls;add(body,controls,3,0);
+        LinearLayout controls=column();TextView hint=text(vault.enabled()?"Historial cifrado en este teléfono":"Historial no guardado",11,MUTED,false);hint.setGravity(Gravity.CENTER);add(controls,hint,3,3);
+        LinearLayout lower=row();conversationReset=button("＋  Nueva conversación",this::newConversation,false);
+        LinearLayout.LayoutParams first=new LinearLayout.LayoutParams(0,-2,1);first.rightMargin=dp(4);lower.addView(conversationReset,first);
+        delegationToggle=button(delegationMode?"Volver al chat":"✦  Delegar con IA",this::toggleDelegation,delegationMode);
+        lower.addView(delegationToggle,new LinearLayout.LayoutParams(0,-2,1));add(controls,lower,0,0);conversationFooter=controls;add(body,controls,3,0);
         renderChat();
     }
     private void fillComposer(String value){if(screen!=0)show(0);input.setText(value);input.setSelection(value.length());input.requestFocus();}
@@ -190,7 +192,7 @@ public class MainActivity extends Activity {
         }
         if(send instanceof ImageButton){ImageButton b=(ImageButton)send;b.setImageDrawable(new NexoraGlyph(chatRunning()?"stop":"send",DesignPolicy.ACCENT_INK));b.setContentDescription(chatRunning()?"Detener respuesta":"Enviar mensaje");b.setEnabled(chatRunning()||!busy&&pendingCommand==null&&pendingChatReminder==null&&pendingDelegation==null);b.setAlpha(b.isEnabled()?1f:.55f);}
         if(conversationReset!=null)conversationReset.setEnabled(!busy||chatRunning());
-        if(delegationToggle!=null){delegationToggle.setText(delegationMode?"Modo encargo activo · volver a conversar":"✦  Delegar con IA");delegationToggle.setEnabled(!busy&&pendingCommand==null&&pendingChatReminder==null&&pendingDelegation==null&&reminderClarification==null);}
+        if(delegationToggle!=null){delegationToggle.setText(delegationMode?"Volver al chat":"✦  Delegar con IA");delegationToggle.setEnabled(!busy&&pendingCommand==null&&pendingChatReminder==null&&pendingDelegation==null&&reminderClarification==null);}
         if(input!=null)input.setHint(delegationMode?"Describe el encargo…":"Pide algo a "+config.name()+"…");
         if(!history.empty())scroll();
     }
@@ -430,7 +432,7 @@ pendingDelegation=proposal;
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"es-DO").putExtra(RecognizerIntent.EXTRA_PROMPT,"Habla con "+config.name());
         try{startActivityForResult(i,SEND);}catch(ActivityNotFoundException e){notice("Este dispositivo no tiene un reconocedor de voz disponible.");}
     }
-    @Override protected void onActivityResult(int r,int code,Intent data){super.onActivityResult(r,code,data);if(r==SEND&&code==RESULT_OK&&data!=null){ArrayList<String> words=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(words!=null&&!words.isEmpty()){if(screen!=0)show(0);fillComposer(words.get(0));}}}
+    @Override protected void onActivityResult(int r,int code,Intent data){super.onActivityResult(r,code,data);if(r==127){notice(digitalAssistantHeld()?"Android confirmó Nexora como asistente digital.":"Android no confirmó el cambio de asistente.");if(screen==3)show(3);}if(r==SEND&&code==RESULT_OK&&data!=null){ArrayList<String> words=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(words!=null&&!words.isEmpty()){if(screen!=0)show(0);fillComposer(words.get(0));}}}
     private void actions(){
         ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Centro de automatización",26,INK,true),2,4);add(content,text("Delega rutinas, respuestas y acciones en tu teléfono.",14,MUTED,false),0,14);
@@ -595,7 +597,7 @@ pendingDelegation=proposal;
         if(screen!=9||calendarLoading||!DeviceCalendar.allowed(this))return;clearCalendar();calendarLoading=true;int gen=++calendarEpoch;show(9);
         worker.submit(()->{
             List<DeviceCalendar.Calendar> result;String error="";
-            try{result=DeviceCalendar.calendars(this);}catch(RuntimeException e){result=List.of();error="Android no permitió consultar los calendarios.";}
+            try{result=DeviceCalendar.calendars(this);}catch(RuntimeException e){result=Collections.emptyList();error="Android no permitió consultar los calendarios.";}
             List<DeviceCalendar.Calendar> found=result;String failure=error;
             runOnUiThread(()->{if(screen!=9||gen!=calendarEpoch||isDestroyed())return;calendarLoading=false;if(!DeviceCalendar.allowed(this)){clearCalendar();show(9);return;}
                 deviceCalendars=found;calendarStatus=!failure.isEmpty()?failure:found.isEmpty()?"No hay calendarios visibles configurados en Android.":"Elige qué calendario quieres consultar.";show(9);});
@@ -763,16 +765,82 @@ pendingDelegation=proposal;
         }catch(ActivityNotFoundException e){actionOutcome(inChat,false,"No hay una aplicación compatible instalada.");}catch(Exception e){actionOutcome(inChat,false,"Android no permitió abrir esta acción.");}
     }
     private EditText field(String value,String hint,boolean password){EditText x=new EditText(this);x.setTextColor(INK);x.setHintTextColor(MUTED);x.setTextSize(15);x.setHint(hint);x.setSingleLine(true);x.setPadding(dp(12),dp(10),dp(12),dp(10));x.setMinimumHeight(dp(48));x.setBackground(outline(BG,16,DesignPolicy.BORDER));x.setInputType(password?InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);x.setText(value);return x;}
+    private boolean digitalAssistantHeld(){
+        try{
+            if(Build.VERSION.SDK_INT>=29){android.app.role.RoleManager roles=getSystemService(android.app.role.RoleManager.class);return roles!=null&&roles.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)&&roles.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT);}
+        }catch(RuntimeException ignored){}
+        return false;
+    }
+    private void configureDigitalAssistant(){
+        new AlertDialog.Builder(this).setTitle("Asistente digital de Android")
+            .setMessage("Android puede abrir Nexora con el gesto o botón del asistente si lo eliges como predeterminado. El gesto depende de tu fabricante. Nexora no escucha permanentemente ni sustituye tu asistente sin que Android lo confirme.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Elegir asistente",(d,w)->{
+                if(Build.VERSION.SDK_INT>=29&&!digitalAssistantHeld()){
+                    try{android.app.role.RoleManager roles=getSystemService(android.app.role.RoleManager.class);
+                        if(roles!=null&&roles.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)){startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_ASSISTANT),127);return;}}
+                    catch(RuntimeException ignored){}
+                }
+                try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(RuntimeException e){notice("Busca Asistente digital en Ajustes de Android.");}
+            }).show();
+    }
     private boolean notificationAccess(){try{android.app.NotificationManager n=(android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE);ComponentName component=new ComponentName(this,NotificationInboxService.class);if(Build.VERSION.SDK_INT>=27)return n.isNotificationListenerAccessGranted(component);String enabled=Settings.Secure.getString(getContentResolver(),"enabled_notification_listeners");if(enabled==null)return false;for(String id:enabled.split(":"))if(component.equals(ComponentName.unflattenFromString(id)))return true;return false;}catch(RuntimeException e){return false;}}
     private void requestInbox(){
         new AlertDialog.Builder(this).setTitle("Acceso voluntario a notificaciones").setMessage("Android concede acceso a las notificaciones del teléfono. Nexora no leerá ninguna aplicación hasta que selecciones cuáles quieres permitir. Puedes elegir entre WhatsApp, WhatsApp Business, Gmail, Mensajes, Telegram y Signal. Los avisos se muestran en memoria y no se guardan. Solo se comparte el texto de un mensaje individual cuando apruebas expresamente generar un borrador con IA. Las respuestas solo ocurren cuando tú las apruebas o activas una regla temporal para una conversación compatible. Puedes revocar el acceso en cualquier momento.").setNegativeButton("Cancelar",null).setPositiveButton("Ir a permisos",(d,w)->{automations.setInboxEnabled(true);try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception e){automations.setInboxEnabled(false);notice("Abre Acceso a notificaciones en Ajustes.");}}).show();
+    }
+    private void confirmProviderProbe(){
+        if(busy||!draftAuthorized())return;
+        new AlertDialog.Builder(this).setTitle("Verificar conexión de IA")
+            .setMessage("Enviaremos una única solicitud pequeña, sin conversaciones, contactos ni otros datos personales, al modelo autorizado. Puede consumir una parte de la cuota de tu cuenta. No hay reintentos ni compras automáticas.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Probar conexión",(d,w)->startProviderProbe()).show();
+    }
+    private void startProviderProbe(){
+        if(busy||!draftAuthorized())return;
+        final String scope=currentScope(),model=draftModel(),origin=draftOrigin();final boolean official=directMode;
+        final ConversationRequest op=new ConversationRequest();providerProbe=op;busy=true;
+        probeScope=scope;probeStatus="";probeCheckedAt=0;
+        AlertDialog waiting=new AlertDialog.Builder(this).setTitle("Comprobando proveedor").setMessage("Probando el modelo disponible en tu cuenta…")
+            .setNegativeButton("Cancelar",(d,w)->cancelProviderProbe(op)).create();
+        waiting.setOnCancelListener(d->cancelProviderProbe(op));waiting.show();
+        worker.submit(()->{
+            try{
+                JSONArray input=new JSONArray().put(new JSONObject().put("role","user").put("content","Responde exactamente NEXORA_OK, sin texto adicional ni herramientas."));
+                GatewayClient.ChatResult result;
+                boolean ok;
+                if(official){
+                    result=ChatGptClient.chat(direct,model,input,op,null);ok="NEXORA_OK".equals(result.text.trim());
+                }else{
+                    // The restricted planning route enforces a text-only catalog. Never probe a general tool-enabled agent.
+                    JSONArray probe=DelegationPlan.request("Propón una tarea con título exacto NEXORA_OK, sin recordatorio. No la crees.",java.time.ZonedDateTime.now());
+                    result=GatewayClient.plan(origin,config.token(),model,probe,op);
+                    DelegationPlan proposal=DelegationPlan.parse(result.text,java.time.ZonedDateTime.now());
+                    ok=proposal.items.size()==1&&proposal.items.get(0).title().equals("NEXORA_OK")&&proposal.items.get(0).due()==0;
+                }
+                op.check();final boolean verified=ok;
+                runOnUiThread(()->{if(providerProbe!=op||isDestroyed())return;
+                    providerProbe=null;busy=false;waiting.dismiss();
+                    if(!scope.equals(currentScope())||!model.equals(draftModel())||!origin.equals(draftOrigin())){probeStatus="La cuenta cambió; prueba descartada.";probeCheckedAt=0;sessionVerified=false;show(screen);return;}
+                    probeCheckedAt=System.currentTimeMillis();sessionVerified=verified;
+                    probeStatus=verified?"Respuesta real comprobada · "+result.selected:"El proveedor respondió, pero no confirmó la prueba esperada. No se realizó otra consulta.";
+                    show(screen);
+                });
+            }catch(Exception e){runOnUiThread(()->{if(providerProbe!=op||isDestroyed())return;providerProbe=null;busy=false;waiting.dismiss();sessionVerified=false;probeCheckedAt=System.currentTimeMillis();probeStatus="No se confirmó la conexión. "+safeFailure(e);show(screen);});}
+        });
+    }
+    private void cancelProviderProbe(ConversationRequest op){
+        if(providerProbe!=op)return;providerProbe=null;op.cancel();busy=false;sessionVerified=false;probeStatus="Prueba cancelada. No se reintentará.";probeCheckedAt=0;show(screen);
     }
     private void connections(){
         ScrollView scroll=pageScroll();LinearLayout content=column();scroll.addView(content);body.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Conexiones",29,INK,true),2,4);add(content,text("Todas tus capacidades y su estado real, en un solo lugar.",14,MUTED,false),0,12);
         LinearLayout ai=card();add(ai,text("✦  NEXORA INTELLIGENCE",12,ACCENT,true),0,5);add(ai,text(directMode?direct.label():managedSelected()?"OpenClaw · servicio privado":"Conecta tu cuenta",20,INK,true),0,7);
         add(ai,text(directMode?direct.plan()?"Las solicitudes elegibles usan tu plan de ChatGPT.":"Identidad verificada. El uso del plan no está autorizado.":managedSelected()?"Servicio OpenClaw administrado configurado.":"Inicia sesión directamente en el navegador oficial de ChatGPT.",13,MUTED,false),0,8);
-        add(ai,button(directMode||managedSelected()?"Administrar cuenta":"Continuar con ChatGPT",directMode||managedSelected()?()->show(4):this::accountPicker,true),0,0);add(content,ai,0,12);
+        add(ai,button(directMode||managedSelected()?"Administrar cuenta":"Continuar con ChatGPT",directMode||managedSelected()?()->show(4):this::accountPicker,true),0,0);
+        if(draftAuthorized()){
+            String last=probeScope.equals(currentScope())&&!probeStatus.isEmpty()?probeStatus+(probeCheckedAt>0?" · "+java.text.DateFormat.getDateTimeInstance().format(new Date(probeCheckedAt)):""):"El acceso al plan no equivale a una respuesta comprobada. Haz una prueba de conexión cuando quieras.";
+            add(ai,text(last,13,MUTED,false),8,5);
+            Button verify=button("Verificar IA real",this::confirmProviderProbe,false);verify.setEnabled(!busy);add(ai,verify,0,0);
+        }
+        add(content,ai,0,12);
         LinearLayout modelCard=card();add(modelCard,text("MODELO DE INTELIGENCIA",11,ACCENT,true),0,5);add(modelCard,text(config.automatic()?"Modo automático":"Modo manual",18,INK,true),0,5);add(modelCard,text("Decide qué agente usas y cómo se elige.",13,MUTED,false),0,7);add(modelCard,button("Modelos y modo automático",this::openModels,false),0,0);add(content,modelCard,0,12);
         boolean access=notificationAccess()&&automations.inboxEnabled();boolean serviceReady=access&&NotificationInboxService.connected();
         boolean waReady=serviceReady&&(automations.allowedPackage("com.whatsapp")||automations.allowedPackage("com.whatsapp.w4b"));
@@ -783,7 +851,7 @@ pendingDelegation=proposal;
         add(content,text("DISPOSITIVO",11,TEAL,true),6,6);
         connectionCard(content,"▦","Agenda del dispositivo",DeviceCalendar.allowed(this)?"Permiso de lectura concedido":"Acceso pendiente","Consulta local de calendarios visibles y eventos. Nexora no sincroniza ni envía los datos de tu agenda a IA.",()->show(9),DeviceCalendar.allowed(this));
         connectionCard(content,"⚙","Android", "Acciones locales","Control de volumen y linterna, ajustes y calendario. Algunos permisos dependen de tu dispositivo.",()->show(1),true);
-        connectionCard(content,"◉","Asistente digital","Configurable en Android","Invoca Nexora como asistente del sistema si Android lo admite. No escucha de forma permanente.",()->{try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception e){notice("Busca Asistente digital en Ajustes.");}},false);
+        connectionCard(content,"◉","Asistente digital",digitalAssistantHeld()?"Nexora es el asistente elegido":"Configurable en Android","Invoca Nexora con el gesto o botón del asistente del sistema cuando Android lo admite. No escucha de forma permanente.",this::configureDigitalAssistant,digitalAssistantHeld());
         LinearLayout controls=card();add(controls,text("Tus datos, tus permisos",18,INK,true),0,6);
         add(controls,button(access?"Administrar acceso":"Conectar notificaciones",access?()->{try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception e){notice("Abre Ajustes.");}}:this::requestInbox,true),0,6);
         if(access)add(controls,button("Elegir aplicaciones",this::appPrivacyDialog,false),0,6);
@@ -1104,5 +1172,5 @@ pendingDelegation=proposal;
     }).show();}
     private void clearSession(){try{vault.clear(ConversationVault.scope("openclaw",config.origin()+"|"+config.sessionStamp()));}catch(Exception ignored){}getPreferences(MODE_PRIVATE).edit().putBoolean("prefer_managed",false).apply();directMode=direct.signedIn();requestGeneration++;draftEpoch++;busy=false;sessionVerified=false;config.disconnect();modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();loadConversation();if(tts!=null)tts.stop();show(4);}
     private void notice(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
-    @Override protected void onDestroy(){requestGeneration++;if(chatRequest!=null){chatRequest.cancel();chatRequest=null;}if(login!=null)login.close();worker.shutdownNow();if(tts!=null)tts.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){requestGeneration++;if(chatRequest!=null){chatRequest.cancel();chatRequest=null;}if(providerProbe!=null){providerProbe.cancel();providerProbe=null;}if(login!=null)login.close();worker.shutdownNow();if(tts!=null)tts.shutdown();super.onDestroy();}
 }

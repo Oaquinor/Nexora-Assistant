@@ -26,7 +26,7 @@ final class DeviceCalendar {
             if(rows==null)throw new IllegalStateException("No se pudo consultar Calendar Provider.");
             while(rows.moveToNext()&&list.size()<100)list.add(new Calendar(rows.getLong(0),value(rows.getString(1),"Calendario"),value(rows.getString(2),""),value(rows.getString(3),"")));
         }
-        require(c);return List.copyOf(list);
+        require(c);return Collections.unmodifiableList(new ArrayList<>(list));
     }
     static Agenda upcoming(Context c,Calendar selected,ZonedDateTime now,boolean todayOnly){
         require(c);if(selected==null||!calendars(c).contains(selected))throw new SecurityException("El calendario ya no está disponible. Selecciónalo otra vez.");
@@ -45,10 +45,10 @@ final class DeviceCalendar {
                 events.add(new Event(rows.getLong(0),value(rows.getString(1),"Evento sin título"),start,end,rows.getInt(4)!=0));
             }
         }
-        require(c);return new Agenda(List.copyOf(events),truncated);
+        require(c);return new Agenda(Collections.unmodifiableList(new ArrayList<>(events)),truncated);
     }
     private static String value(String s,String fallback){
-        if(s==null||s.isBlank())return fallback;
+        if(s==null||s.trim().isEmpty())return fallback;
         // Display local data only. Limit per row and strip directional override/control characters.
         return s.codePoints().filter(cp->!Character.isISOControl(cp)&&Character.getType(cp)!=Character.FORMAT).limit(160).collect(StringBuilder::new,StringBuilder::appendCodePoint,StringBuilder::append).toString();
     }

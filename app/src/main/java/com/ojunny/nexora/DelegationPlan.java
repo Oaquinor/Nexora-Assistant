@@ -19,15 +19,15 @@ final class DelegationPlan {
         this(items,command,question,null);
     }
     private DelegationPlan(List<Item> items,LocalCommand command,String question,CalendarEvent calendarEvent){
-        this.items=List.copyOf(items);this.command=command;this.question=question;this.calendarEvent=calendarEvent;
+        this.items=Collections.unmodifiableList(new ArrayList<>(items));this.command=command;this.question=question;this.calendarEvent=calendarEvent;
     }
     // Deliberately does not permit send, call, external uploads, arbitrary Intents,
     // shell, accessibility, changing credentials, or sensitive permission changes.
-    static final Set<String> EMPTY_COMMANDS=Set.of("calculator","calendar","camera","email","whatsapp","contacts",
-        "wifi","bluetooth","battery","settings","volume_up","volume_down","torch_on","torch_off","inbox");
-    static final Set<String> TEXT_COMMANDS=Set.of("web","maps","event","draft_email","draft_sms","draft_whatsapp");
+    static final Set<String> EMPTY_COMMANDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("calculator","calendar","camera","email","whatsapp","contacts",
+        "wifi","bluetooth","battery","settings","volume_up","volume_down","torch_on","torch_off","inbox")));
+    static final Set<String> TEXT_COMMANDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("web","maps","event","draft_email","draft_sms","draft_whatsapp")));
     static JSONArray request(String user,ZonedDateTime now)throws JSONException{
-        if(user==null||user.isBlank()||user.length()>4000)throw new IllegalArgumentException("Describe el encargo en hasta 4000 caracteres.");
+        if(user==null||user.trim().isEmpty()||user.length()>4000)throw new IllegalArgumentException("Describe el encargo en hasta 4000 caracteres.");
         JSONObject instruction=new JSONObject().put("protocol","NEXORA_PLAN_V1").put("local_time",now.toOffsetDateTime().toString())
             .put("time_zone",now.getZone().getId()).put("request",user);
         String policy="""
@@ -58,7 +58,7 @@ final class DelegationPlan {
         switch(kind){
             case "question" -> {
                 keys(o,"kind","question");
-                return new DelegationPlan(List.of(),null,string(o,"question",300));
+                return new DelegationPlan(Collections.emptyList(),null,string(o,"question",300));
             }
             case "tasks" -> {
                 keys(o,"kind","items");
@@ -86,7 +86,7 @@ final class DelegationPlan {
                 String title=string(o,"title",200);
                 long start=timestamp(string(o,"start",40),now),end=timestamp(string(o,"end",40),now);
                 if(end-start<60_000L||end-start>86_400_000L)throw invalid();
-                return new DelegationPlan(List.of(),null,null,new CalendarEvent(title,start,end));
+                return new DelegationPlan(Collections.emptyList(),null,null,new CalendarEvent(title,start,end));
             }
             case "android" -> {
                 keys(o,"kind","type","arg");
@@ -94,7 +94,7 @@ final class DelegationPlan {
                 if(EMPTY_COMMANDS.contains(type)){if(!arg.isEmpty())throw invalid();}
                 else if(TEXT_COMMANDS.contains(type)){arg=validated(arg,600);}
                 else throw invalid();
-                return new DelegationPlan(List.of(),new LocalCommand(type,arg),null);
+                return new DelegationPlan(Collections.emptyList(),new LocalCommand(type,arg),null);
             }
             default -> throw invalid();
         }
