@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - 'preview11*'
+      - 'preview12*'
       - main
     paths:
       - 'app/**'

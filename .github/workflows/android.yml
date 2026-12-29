@@ -35,9 +35,9 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
       - name: Verify distributed package and compile separate accelerated QA APK
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview11'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview12'"
           gradle --no-daemon :app:assembleDebug -PnexoraFastFollowupQa=true
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview11qa'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview12qa'"
       - uses: actions/upload-artifact@v4
         with:
           name: Nexora-Fast-Followup-TEST-ONLY
@@ -157,6 +157,7 @@ jobs:
           adb shell wm size 780x1688
           adb shell wm density 320
           bash scripts/build-qa-login.sh
+          trap 'adb uninstall com.ojunny.nexora.loginfixture >/dev/null 2>&1 || true' EXIT
           python3 scripts/smoke_login.py
           python3 scripts/smoke_conversation.py
       - uses: actions/upload-artifact@v4

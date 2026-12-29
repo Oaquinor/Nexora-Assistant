@@ -10,5 +10,11 @@
         <data android:scheme="https"/>
       </intent-filter>
     </activity>
+    <activity android:name="com.ojunny.nexora.qa.SpeechFixtureActivity" android:label="Nexora QA Dictado" android:exported="true">
+      <intent-filter>
+        <action android:name="android.speech.action.RECOGNIZE_SPEECH"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+      </intent-filter>
+    </activity>
   </application>
 </manifest>

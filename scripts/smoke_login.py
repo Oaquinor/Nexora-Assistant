@@ -34,6 +34,5 @@ def main():
     saved=ui.adb("shell","run-as",P,"cat","shared_prefs/chatgpt_accounts.xml").decode()
     assert 'name="data"' in saved and "urn:uuid:" not in saved and "access_token" not in saved and "refresh_token" not in saved
     ui.choose("Abrir perfil");ui.contains("Sin cuenta vinculada");ui.contains_scroll("Conexión avanzada · OpenClaw");ui.shot("login-05-settings")
-    ui.adb("uninstall",FIXTURE)
     print("PASS: exact APK official primary button, system browser handoff to synthetic CI browser, loopback denial, cancel, encrypted host and separate advanced OpenClaw; no real login or provider calls.")
 if __name__=="__main__":main()

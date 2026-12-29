@@ -1,5 +1,7 @@
 """Exact APK conversation local actions, privacy, restart and retry. Synthetic AVD only."""
 import os,time,re,json,xml.etree.ElementTree as ET
+from datetime import datetime,timedelta
+from zoneinfo import ZoneInfo
 import smoke_android as ui
 P=ui.P
 def say(text):
@@ -45,6 +47,65 @@ def assert_alarm_registered():
     for match in re.finditer(re.escape(action),info):
         if P in info[max(0,match.start()-700):match.end()+700]:return
     raise AssertionError("No Nexora reminder AlarmManager registration")
+def speech_fixture(action):
+    """Route only this isolated AVD's recognizer intent to the fixture, then restore components."""
+    package="com.ojunny.nexora.loginfixture"
+    intent=["-a","android.speech.action.RECOGNIZE_SPEECH","-c","android.intent.category.DEFAULT"]
+    query=ui.adb("shell","cmd","package","query-activities","--brief","--components",*intent).decode()
+    found=re.findall(r"(?m)^\s*([A-Za-z0-9_.]+/[A-Za-z0-9_.$]+)\s*$",query)
+    assert any(component.startswith(package+"/") for component in found),query
+    disabled=[]
+    try:
+        for component in found:
+            if not component.startswith(package+"/"):
+                ui.adb("shell","pm","disable-user","--user","0",component);disabled.append(component)
+        resolved=ui.adb("shell","cmd","package","resolve-activity","--brief",*intent).decode()
+        assert package in resolved,"Refusing to open any real speech recognizer"
+        ui.choose("Dictar comando por voz");ui.contains("Dictado sintético QA")
+        ui.choose(action);time.sleep(.5)
+    finally:
+        for component in disabled:ui.adb("shell","pm","enable","--user","0",component)
+def clarification_smoke():
+    ui.choose("Inicio");clear_current()
+    say("mira, estoy en una reunion, contestame un mensaje")
+    ui.contains("Mensajería inteligente");ui.contains_scroll("En pausa");ui.shot("clarify-01-meeting-local-no-auto")
+    ui.choose("Inicio");say("no estoy en una reunion")
+    ui.contains_scroll("No activé ni envié nada.");ui.shot("clarify-02-meeting-negative")
+    # Synthetic recognition result exercises the real ActivityResult and explicit composer submission.
+    speech_fixture("Resultado reunión QA")
+    ui.contains("Mira, estoy en una reunión, contéstame un mensaje");ui.shot("clarify-03-dictated-review")
+    ui.choose("Enviar mensaje");ui.hide_ime();ui.contains("Mensajería inteligente");ui.contains_scroll("En pausa")
+    ui.choose("Inicio");clear_current()
+    before=len(tasks())
+    say("recuerdame manana QA clarification cancelled")
+    ui.contains_scroll("FALTA UN DATO");ui.contains_scroll("A qué hora");ui.shot("clarify-04-missing-hour")
+    say("a las 8");ui.contains_scroll("Aclara la hora");assert len(tasks())==before
+    say("cancelar");ui.contains_scroll("Acción cancelada");assert len(tasks())==before
+    # Process death is a safe cancellation, not an armed reminder.
+    say("recuerdame manana QA interrupted")
+    ui.contains_scroll("FALTA UN DATO")
+    ui.adb("shell","am","force-stop",P);ui.launch();ui.choose("Inicio")
+    ui.contains_scroll("La solicitud anterior se interrumpió");assert len(tasks())==before
+    assert not any("Confirmar acción" in n.get("text","") for n in ui.dump().iter("node"))
+    ui.shot("clarify-05-safe-restart")
+    # One unambiguous date/time via the same reviewed dictated response path.
+    say("recuerdame manana QA clarified reminder");ui.contains_scroll("FALTA UN DATO")
+    speech_fixture("Resultado hora QA")
+    ui.contains("ocho de la mañana");ui.choose("Enviar mensaje");ui.hide_ime()
+    ui.contains_scroll("Confirmación requerida");ui.contains_scroll("QA clarified reminder");assert len(tasks())==before
+    ui.shot("clarify-06-review-exact")
+    zone=ui.adb("shell","getprop","persist.sys.timezone").decode().strip() or "UTC"
+    device_now=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),ZoneInfo(zone))
+    expected=datetime.combine(device_now.date()+timedelta(days=1),datetime.min.time(),tzinfo=ZoneInfo(zone)).replace(hour=8)
+    ui.choose("Confirmar acción",scroll=True);ui.contains_scroll("Recordatorio programado para")
+    rid=reminder_id("QA clarified reminder");assert reminder_due(rid)==int(expected.timestamp()*1000)
+    ui.shot("clarify-07-real-scheduled")
+    ui.adb("shell","am","force-stop",P);ui.launch();ui.choose("Mi día")
+    ui.contains_scroll("QA clarified reminder");assert reminder_id("QA clarified reminder")==rid and reminder_due(rid)==int(expected.timestamp()*1000)
+    assert_alarm_registered();ui.shot("clarify-08-restored")
+    clear_current_after_return()
+def clear_current_after_return():
+    ui.choose("Inicio");clear_current()
 def main():
     assert os.environ.get("CI")=="true" and os.environ.get("GITHUB_ACTIONS")=="true"
     assert ui.adb("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
@@ -83,6 +144,7 @@ def main():
     ui.choose("Mi día");ui.contains_scroll("QA reminder");ui.contains_scroll("Aviso previsto")
     assert reminder_id("QA reminder")==id and reminder_due(id)==due,"Restored reminder changed identity or deadline"
     assert_alarm_registered();ui.shot("conversation-08b-reminder-restored")
+    clarification_smoke()
     ui.choose("Inicio");say("pregunta de prueba sin cuenta");ui.contains_scroll("Necesitas conectar ChatGPT");ui.contains_scroll("Conectar para conversar");ui.shot("conversation-09-error-no-account")
     ui.choose("Abrir perfil");ui.contains_scroll("Guardar conversación cifrada");ui.choose("Guardar conversación cifrada",scroll=True)
     ui.choose("Inicio");ui.contains("Hola, soy");ui.contains("Historial no guardado");ui.shot("conversation-10-no-history")

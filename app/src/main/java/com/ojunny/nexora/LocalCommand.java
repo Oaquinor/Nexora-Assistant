@@ -13,7 +13,7 @@ final class LocalCommand {
     private static String clean(String v){return Normalizer.normalize(v,Normalizer.Form.NFD).replaceAll("\\p{M}+","").toLowerCase(Locale.ROOT).trim();}
     static LocalCommand parse(String input){
         String s=clean(input);String raw=input.trim();
-        if(s.matches("(estoy en (una )?reunion|modo reunion|abre (el )?modo reunion)[.!]?"))return new LocalCommand("meeting","");
+        if(SpanishClarification.meeting(input)==SpanishClarification.Meeting.OPEN)return new LocalCommand("meeting","");
         if(s.matches("(sube|aumenta) (el )?volumen"))return new LocalCommand("volume_up","");
         if(s.matches("(baja|reduce) (el )?volumen"))return new LocalCommand("volume_down","");
         if(s.matches("(enciende|activa) (la )?linterna"))return new LocalCommand("torch_on","");
