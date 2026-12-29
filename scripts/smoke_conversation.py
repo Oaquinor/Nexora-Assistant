@@ -93,7 +93,9 @@ def speech_fixture(action):
                 "Complete action using Nexora QA Browser","Complete action using Nexora QA Dictado") for n in android)
             once=next((n for n in android if n.get("resource-id")=="android:id/button_once" and n.get("text")=="Just once"),None)
             row=next((n for n in android if n.get("text") in ("Nexora QA Dictado","Nexora QA Browser") and n.get("bounds")!="[0,0][0,0]"),None)
-            if is_chooser(resolved) and fixture_title and once is not None and not confirmed_once:
+            # Generic chooser keeps its generic title after the exact fixture row is tapped;
+            # verify the row remains present and Just once is enabled. No other row was tapped.
+            if is_chooser(resolved) and (fixture_title or (selected_row and row is not None)) and once is not None and once.get("enabled")=="true" and not confirmed_once:
                 x1,y1,x2,y2=map(int,re.findall(r"\d+",once.get("bounds","")));ui.adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2));confirmed_once=True
             elif is_chooser(resolved) and row is not None and not selected_row and not confirmed_once:
                 x1,y1,x2,y2=map(int,re.findall(r"\d+",row.get("bounds","")));ui.adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2));selected_row=True
