@@ -128,6 +128,10 @@ def privacy_smoke():
     choose("✦  Generar borrador con IA",scroll=True)
     contains("Vincula tu cuenta de IA");contains("Los borradores personalizados requieren")
     shot("18-qa-individual-sin-cuenta");choose("Cancelar")
+    choose("✦  IA contextual temporal",scroll=True);contains("Conecta ChatGPT");contains("IA contextual automática requiere")
+    shot("18a-contextual-sin-cuenta");choose("Cancelar")
+    assert adb("shell","run-as","com.whatsapp","cat","files/replies.txt").decode().strip()=="0"
+
     choose("Responder con revisión",scroll=True);adb("shell","input","text","QA%stest%scancelado");contains("QA test cancelado");hide_ime();choose("Revisar")
     contains("Confirmar envío a Contacto QA");shot("19-qa-confirmacion-cancelada")
     choose("Seguir editando");choose("Cancelar")

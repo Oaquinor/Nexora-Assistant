@@ -35,7 +35,7 @@ final class ChatGptClient {
         if(a.optLong("expires")>System.currentTimeMillis()+60000)return a;
         String refresh=a.optString("refresh");if(refresh.isEmpty())throw new IOException("Continúa con ChatGPT para renovar tu sesión.");
         Map<String,String> fields=ChatGptProtocol.refresh(a.getString("client"),refresh);
-        JSONObject next=ChatGptProtocol.applyTokens(a,token(fields),a.getString("scopes"),System.currentTimeMillis());store.activate(next);
+        JSONObject next=ChatGptProtocol.applyTokens(a,token(fields),a.getString("scopes"),System.currentTimeMillis());store.replaceIfCurrent(a,next);
         if(!ChatGptProtocol.plan(next.optString("scopes")))throw new IOException("El uso del plan no está autorizado.");return next;
     }
     static JSONArray models(ChatGptAccounts s)throws Exception{return ChatGptProtocol.catalog(get(ChatGptProtocol.RESOURCE+"/models",valid(s).getString("access")));}
@@ -44,6 +44,14 @@ final class ChatGptClient {
         JSONArray catalog=ChatGptProtocol.catalog(get(ChatGptProtocol.RESOURCE+"/models",a.getString("access")));
         String selected=ChatGptProtocol.select(catalog,model,"auto".equals(model));
         control.check();return new GatewayClient.ChatResult(respond(a.getString("access"),ChatGptProtocol.payload(selected,messages),control,progress),selected);
+    }
+    static GatewayClient.ChatResult chatBound(ChatGptAccounts s,String model,JSONArray messages,ConversationRequest control,String expectedStamp,java.util.function.BooleanSupplier current)throws Exception{
+        control.check();if(!current.getAsBoolean())throw new IOException("La autorización dejó de estar vigente.");
+        JSONObject a=valid(s);if(!expectedStamp.equals(ChatGptAccounts.stamp(a)))throw new IOException("La cuenta cambió.");
+        String bearer=a.getString("access");JSONArray catalog=ChatGptProtocol.catalog(get(ChatGptProtocol.RESOURCE+"/models",bearer));
+        String selected=ChatGptProtocol.select(catalog,model,"auto".equals(model));
+        control.check();if(!current.getAsBoolean())throw new IOException("La autorización dejó de estar vigente.");
+        return new GatewayClient.ChatResult(respond(bearer,ChatGptProtocol.payload(selected,messages),control,null),selected);
     }
     static ReplyDraftPolicy.Result draft(ChatGptAccounts s,ReplyDraftPolicy.Request request,java.util.function.BooleanSupplier current)throws Exception{
         if(!request.official()||!current.getAsBoolean())throw new IOException("La revisión dejó de estar vigente.");

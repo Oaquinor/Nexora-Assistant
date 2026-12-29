@@ -32,7 +32,8 @@ public final class DelegationInstrumentation extends Instrumentation {
     Class<?> planClass;
     @Override public void onCreate(Bundle args){super.onCreate(args);start();}
     private static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
-    private void step(Runnable runnable){runOnMainSync(runnable);waitForIdleSync();}
+    private void step(Runnable runnable){runOnMainSync(runnable);SystemClock.sleep(250);}
+    private void progress(String stage){android.util.Log.i("NexoraDelegationQA",stage);Bundle b=new Bundle();b.putString("stream",stage+"\n");sendStatus(0,b);}
     private Button find(View v,String label){
         if(v instanceof Button b&&label.contentEquals(b.getText()))return b;
         if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){Button hit=find(g.getChildAt(i),label);if(hit!=null)return hit;}
@@ -101,19 +102,41 @@ public final class DelegationInstrumentation extends Instrumentation {
             finally{getUiAutomation().dropShellPermissionIdentity();}
         }
     }
+    private void contextualRuleStoreScenario()throws Exception{
+        Class<?> type=Class.forName("com.ojunny.nexora.AutomationStore",true,activity.getClassLoader());
+        Constructor<?> constructor=type.getDeclaredConstructor(Context.class);constructor.setAccessible(true);Object store=constructor.newInstance(getTargetContext());
+        Method enabled=type.getDeclaredMethod("setInboxEnabled",boolean.class);enabled.setAccessible(true);
+        Method packages=type.getDeclaredMethod("setPackages",java.util.Set.class);packages.setAccessible(true);
+        Method enable=type.getDeclaredMethod("enableContext",String.class,String.class,String.class,String.class,int.class);enable.setAccessible(true);
+        Method reserve=type.getDeclaredMethod("reserveContext",String.class,String.class,String.class,String.class,long.class,boolean.class,boolean.class,boolean.class);reserve.setAccessible(true);
+        Method stop=type.getDeclaredMethod("stop");stop.setAccessible(true);
+        Method send=type.getDeclaredMethod("dispatchContext",String.class,java.util.function.BooleanSupplier.class);send.setAccessible(true);
+        enabled.invoke(store,true);packages.invoke(store,java.util.Collections.singleton("com.whatsapp"));
+        try{
+            String id=(String)enable.invoke(store,"com.whatsapp","fixture-chat","fixture-sender","QA artificial",15);
+            long now=System.currentTimeMillis()+10;
+            check(!(Boolean)reserve.invoke(store,id,"com.whatsapp","other-chat","fixture-sender",now,false,true,true),"Wrong conversation used model quota");
+            check(!(Boolean)reserve.invoke(store,id,"com.whatsapp","fixture-chat","fixture-sender",now,true,true,true),"Group used model quota");
+            check((Boolean)reserve.invoke(store,id,"com.whatsapp","fixture-chat","fixture-sender",now,false,true,true),"Consented synthetic rule did not reserve");
+            check(!(Boolean)reserve.invoke(store,id,"com.whatsapp","fixture-chat","fixture-sender",now,false,true,true),"Cooldown failed");
+            stop.invoke(store);
+            final int[] delivered={0};java.util.function.BooleanSupplier action=()->{delivered[0]++;return true;};
+            check(!(Boolean)send.invoke(store,id,action)&&delivered[0]==0,"Revoked contextual result executed an action");
+        }finally{stop.invoke(store);enabled.invoke(store,false);}
+    }
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
-            Context ctx=getTargetContext();check(ctx.getPackageName().equals("com.ojunny.nexora.preview13"),"Not the intended disposable preview");
+            progress("QA: start");Context ctx=getTargetContext();check(ctx.getPackageName().equals("com.ojunny.nexora.preview13"),"Not the intended disposable preview");
             check((ctx.getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0,"Refusing non-debug target");
             Intent launch=new Intent().setClassName(ctx.getPackageName(),"com.ojunny.nexora.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            activity=startActivitySync(launch);waitForIdleSync();
+            progress("QA: launch target");activity=startActivitySync(launch);SystemClock.sleep(400);progress("QA: target launched");
             planClass=Class.forName("com.ojunny.nexora.DelegationPlan",true,activity.getClassLoader());
             check(tasks().length()==0,"Expected a fresh disposable test profile");
             String due=ZonedDateTime.now().plusMinutes(20).toOffsetDateTime().toString();
             String raw=new JSONObject().put("kind","tasks").put("items",new JSONArray().put(new JSONObject().put("title","QA revisar documentos").put("at",JSONObject.NULL)).put(new JSONObject().put("title","QA revisar agenda").put("at",due))).toString();
-            present(raw);check(tasks().length()==0,"A proposal created tasks before consent");screenshot("delegation-review");
-            click("Cancelar acción");check(tasks().length()==0,"Cancellation created tasks");
+            progress("QA: presenting review");present(raw);check(tasks().length()==0,"A proposal created tasks before consent");progress("QA: screenshot review");screenshot("delegation-review");progress("QA: review screenshot saved");
+            click("Cancelar acción");check(tasks().length()==0,"Cancellation created tasks");progress("QA: cancellation passed");
             present(raw);check(tasks().length()==0,"Repeat proposal mutated storage");
             check(ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED,"Fixture requires explicitly granted notifications");
             click("Confirmar plan");JSONArray saved=tasks();check(saved.length()==2,"Expected exactly two saved tasks");
@@ -121,11 +144,11 @@ public final class DelegationInstrumentation extends Instrumentation {
             check(!id.isEmpty(),"Reminder task missing");long alarm=ctx.getSharedPreferences("task_reminders",Context.MODE_PRIVATE).getLong("due_"+id,0);check(alarm>System.currentTimeMillis(),"Reminder missing");
             final String expectedId=id; check(ctx.getSharedPreferences("task_reminders",Context.MODE_PRIVATE).getString("state_"+expectedId,"").equals("scheduled"),"Reminder not scheduled");
             step(()->check(find(activity.getWindow().getDecorView(),"Confirmar plan")==null,"Old confirmation remains actionable"));check(tasks().length()==2,"Duplicate tasks");
-            screenshot("delegation-result");
+            progress("QA: batch saved, reminder verified");screenshot("delegation-result");
             // The parser rejects arbitrary action types before they get to the review surface.
             Method parse=planClass.getDeclaredMethod("parse",String.class,ZonedDateTime.class);parse.setAccessible(true);
             try{parse.invoke(null,"{\"kind\":\"android\",\"type\":\"send\",\"arg\":\"x\"}",ZonedDateTime.now());throw new AssertionError("Unsupported action parsed");}catch(InvocationTargetException rejected){check(rejected.getCause() instanceof JSONException,"Unexpected failure");}
-            calendarScenario();result.putString("stream","PASS: synthetic plan review, cancel, confirm, two persistent tasks, one Android reminder, no duplicate confirmation, unsafe action rejected; real local Calendar Provider fixture and timed editor intent, no real model invoked.\n");finish(Activity.RESULT_OK,result);
+            progress("QA: calendar fixture");calendarScenario();progress("QA: contextual store");contextualRuleStoreScenario();result.putString("stream","PASS: synthetic plan review, cancel, confirm, two persistent tasks, one Android reminder, no duplicate confirmation, unsafe action rejected; real local Calendar Provider fixture and timed editor intent, contextual restriction/cooldown/revocation, no real model invoked.\n");finish(Activity.RESULT_OK,result);
         }catch(Throwable e){result.putString("stream","FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+"\n");finish(Activity.RESULT_CANCELED,result);}
     }
 }

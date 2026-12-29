@@ -14,7 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 
-/** Android notification access is explicitly enabled by the owner. The listener itself never uploads a notification. */
+/** Android notification access is explicitly enabled by the owner. Only an explicitly armed contextual rule may transmit an eligible future greeting to its bound AI account. */
 public final class NotificationInboxService extends NotificationListenerService {
     static final class Entry {
         final String key,pkg,title,text,shortcut,sender;
@@ -31,20 +31,94 @@ public final class NotificationInboxService extends NotificationListenerService 
     private static final Object LOCK=new Object();
     private static final LinkedHashMap<String,Entry> INBOX=new LinkedHashMap<>();
     private static NotificationInboxService instance;
+    private static volatile ContextRule currentContext;
+    private final java.util.concurrent.ExecutorService contextWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final class ContextRule {
+        final String id,stamp,model,status;final boolean alerts;volatile ConversationRequest pending;long lastAlert;int alertCount;
+        ContextRule(String id,String stamp,String model,String status,boolean alerts){this.id=id;this.stamp=stamp;this.model=model;this.status=status;this.alerts=alerts;}
+    }
+    // The approved status and account/session binding are memory-only, never stored as a background cloud session.
+    static boolean contextualLive(){NotificationInboxService s;synchronized(LOCK){s=instance;}ContextRule r=currentContext;
+        return s!=null&&r!=null&&new AutomationStore(s).contextCurrent(r.id)&&s.contextAccountCurrent(r);
+    }
+    static String contextualStatus(){ContextRule r=currentContext;return contextualLive()&&r!=null?r.status:"";}
+    static void stopContextual(){
+        ContextRule before=currentContext;currentContext=null;if(before!=null&&before.pending!=null)before.pending.cancel();NotificationInboxService service;synchronized(LOCK){service=instance;}if(service!=null)ContextReviewNotice.cancel(service);
+    }
+    static boolean armContextual(Entry entry,String approvedStatus,String model,String stamp,int minutes,boolean alerts){
+        NotificationInboxService s;synchronized(LOCK){s=instance;}
+        if(s==null||entry==null||!isCurrentRule(entry)||stamp==null||stamp.isEmpty()||model==null||model.isEmpty())return false;
+        String status=AutoContextPolicy.status(approvedStatus);
+        ChatGptAccounts accounts=new ChatGptAccounts(s);
+        if(!accounts.plan()||!stamp.equals(accounts.sessionStamp())||!model.equals(s.contextModel(accounts)))return false;
+        stopContextual();
+        String id=new AutomationStore(s).enableContext(entry.pkg,entry.shortcut,entry.sender,entry.title,minutes);
+        currentContext=new ContextRule(id,stamp,model,status,alerts);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+            ContextRule active=currentContext;if(active!=null&&active.id.equals(id)){stopContextual();new AutomationStore(s).stop();}
+        },minutes*ReplyPolicy.MINUTE);return true;
+    }
+    private String contextModel(ChatGptAccounts accounts){
+        try{return new SecureConfig(this).automatic()?"auto":accounts.active().optString("manual");}catch(Exception e){return "";}
+    }
+    private boolean contextAccountCurrent(ContextRule r){
+        try{
+            ChatGptAccounts accounts=new ChatGptAccounts(this);
+            return currentContext==r&&accounts.plan()&&r.stamp.equals(accounts.sessionStamp())&&r.model.equals(contextModel(accounts));
+        }catch(RuntimeException e){return false;}
+    }
+    private boolean contextFresh(ContextRule r,Entry entry){
+        if(!contextAccountCurrent(r)||!new AutomationStore(this).contextNew(r.id,entry.pkg,entry.shortcut,entry.sender,entry.time))return false;
+        synchronized(LOCK){if(instance!=this)return false;}
+        Entry active=resolve(entry);
+        return active!=null&&ReplyDraftPolicy.matches(entry.draftSnapshot(),active.draftSnapshot(),System.currentTimeMillis());
+    }
+    private void contextualReview(ContextRule r,Entry entry,String reason){
+        AutomationStore store=new AutomationStore(this);if(!store.contextNew(r.id,entry.pkg,entry.shortcut,entry.sender,entry.time))return;
+        store.contextReview(r.id,reason);
+        if(!r.alerts)return;
+        long now=System.currentTimeMillis();synchronized(r){
+            if(currentContext!=r||!store.contextCurrent(r.id)||r.alertCount>=3||r.lastAlert!=0&&now-r.lastAlert<ReplyPolicy.COOLDOWN)return;
+            if(ContextReviewNotice.show(this)){r.lastAlert=now;r.alertCount++;}
+        }
+    }
+    private void contextPosted(AutomationStore store,Entry entry){
+        ContextRule r=currentContext;if(r==null||!store.contextNew(r.id,entry.pkg,entry.shortcut,entry.sender,entry.time))return;
+        if(!contextAccountCurrent(r)){store.contextReview(r.id,"Sesión cambiada. Detén y vuelve a activar el modo IA.");return;}
+        if(!ReplyDraftPolicy.eligible(entry.draftSnapshot(),System.currentTimeMillis()))return;
+        if(!AutoContextPolicy.eligible(entry.text)){contextualReview(r,entry,"Mensaje fuera del alcance de IA automática; revísalo personalmente.");return;}
+        if(!store.reserveContext(r.id,entry.pkg,entry.shortcut,entry.sender,entry.time,entry.group,entry.incoming,entry.canReply))return;
+        ConversationRequest request=new ConversationRequest();r.pending=request;
+        contextWorker.submit(()->{
+            try{
+                if(!contextFresh(r,entry)){store.contextReview(r.id,"El mensaje o la sesión cambió; no se envió nada.");return;}
+                ChatGptAccounts accounts=new ChatGptAccounts(this);
+                GatewayClient.ChatResult answer=ChatGptClient.chatBound(accounts,r.model,AutoContextPolicy.request(entry.text),request,r.stamp,()->contextFresh(r,entry));
+                request.check();String reply=AutoContextPolicy.parse(answer.text,r.status);
+                if(reply==null){if(contextFresh(r,entry))contextualReview(r,entry,"La IA requiere revisión; no se respondió automáticamente.");return;}
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                    if(!request.active()||!contextFresh(r,entry)){store.contextReview(r.id,"El resultado dejó de estar vigente; no se respondió.");return;}
+                    store.dispatchContext(r.id,()->contextFresh(r,entry)&&dispatch(entry,reply,false));
+                });
+            }catch(Exception e){if(contextFresh(r,entry))contextualReview(r,entry,"No se completó la respuesta contextual; revisa el mensaje. Sin reintento.");}
+            finally{if(r.pending==request)r.pending=null;}
+        });
+    }
     static boolean connected(){synchronized(LOCK){return instance!=null;}}
     static List<Entry> snapshot(){synchronized(LOCK){ArrayList<Entry> entries=new ArrayList<>();if(instance!=null){AutomationStore store=new AutomationStore(instance);for(Entry e:INBOX.values())if(store.allowedPackage(e.pkg))entries.add(e);}java.util.Collections.reverse(entries);return entries;}}
     static void clear(){synchronized(LOCK){INBOX.clear();}}
     static String appLabel(String pkg){return switch(pkg){case "com.whatsapp"->"WhatsApp";case "com.whatsapp.w4b"->"WhatsApp Business";case "com.google.android.gm"->"Gmail";case "com.google.android.apps.messaging"->"Mensajes";case "org.telegram.messenger"->"Telegram";case "org.thoughtcrime.securesms"->"Signal";default->"Otra aplicación";};}
     @Override public void onListenerConnected(){
         super.onListenerConnected();synchronized(LOCK){instance=this;INBOX.clear();}
+        if(new AutomationStore(this).contextual()&&!contextualLive())new AutomationStore(this).stop();
         refresh();
     }
     @Override public void onListenerDisconnected(){
         synchronized(LOCK){instance=null;INBOX.clear();}
-        new AutomationStore(this).stop();ProactiveAlertManager.cancel(this);
+        stopContextual();ContextReviewNotice.cancel(this);new AutomationStore(this).stop();ProactiveAlertManager.cancel(this);
         super.onListenerDisconnected();
     }
-    @Override public void onDestroy(){synchronized(LOCK){if(instance==this){instance=null;INBOX.clear();}}new AutomationStore(this).stop();ProactiveAlertManager.cancel(this);super.onDestroy();}
+    @Override public void onDestroy(){synchronized(LOCK){if(instance==this){instance=null;INBOX.clear();}}stopContextual();ContextReviewNotice.cancel(this);contextWorker.shutdownNow();new AutomationStore(this).stop();ProactiveAlertManager.cancel(this);super.onDestroy();}
     static void refreshActive(){NotificationInboxService s; synchronized(LOCK){s=instance;}if(s!=null)s.refresh();}
     private void refresh(){
         if(!new AutomationStore(this).inboxEnabled()){clear();return;}
@@ -53,6 +127,7 @@ public final class NotificationInboxService extends NotificationListenerService 
     @Override public void onNotificationPosted(StatusBarNotification sbn){try{
         AutomationStore store=new AutomationStore(this);if(!store.inboxEnabled())return;
         Entry entry=save(sbn);if(entry==null)return;try{ProactiveAlertManager.onPosted(this,entry);}catch(RuntimeException ignored){}if(!entry.canAutomate)return;
+        if(store.contextual()){contextPosted(store,entry);return;}
         store.dispatchAuto(entry.pkg,entry.shortcut,entry.sender,entry.time,entry.group,entry.incoming,entry.canReply,message->dispatch(entry,message));
     }catch(RuntimeException ignored){/* fail closed; no automatic retry */}}
     @Override public void onNotificationRemoved(StatusBarNotification sbn){synchronized(LOCK){INBOX.remove(sbn.getKey());}ProactiveAlertManager.removed(this,sbn.getKey());}
@@ -104,7 +179,9 @@ public final class NotificationInboxService extends NotificationListenerService 
     }
     static boolean manualReply(Entry reviewed,String message){
         NotificationInboxService s; synchronized(LOCK){s=instance;}
-        return s!=null&&reviewed!=null&&new AutomationStore(s).dispatchManual(reviewed.pkg,()->s.dispatch(reviewed,message));
+        if(s==null||reviewed==null)return false;
+        AutomationStore store=new AutomationStore(s);if(store.contextual()){stopContextual();store.stop();}
+        return store.dispatchManual(reviewed.pkg,()->s.dispatch(reviewed,message));
     }
     /** Re-read the current active notification before sharing or sending any AI draft. */
     static boolean isCurrentDraft(Entry reviewed){
