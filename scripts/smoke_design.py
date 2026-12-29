@@ -1,5 +1,6 @@
 """Native visual/interaction regression of the EXACT distributed APK on disposable Android 15 AVD."""
 import os,re,time
+from PIL import Image
 import smoke_android as ui
 
 P=ui.P
@@ -27,11 +28,20 @@ def check_visible(width,height):
         if n.get("package")!=P:continue
         x1,y1,x2,y2=bounds(n)
         assert 0<=x1<=x2<=width*2 and 0<=y1<=y2<=height*2,n.attrib
+def assert_light(name):
+    image=Image.open(ui.OUT/(name+".png")).convert("RGB")
+    w,h=image.size
+    # The centre of the app content (excluding external status and nav bars)
+    # must remain mostly light, rather than accidentally inheriting dark mode.
+    sample=image.crop((int(w*.08),int(h*.12),int(w*.92),int(h*.85))).resize((84,84))
+    pixels=list(sample.getdata())
+    bright=sum(1 for r,g,b in pixels if .2126*r+.7152*g+.0722*b>=180)/len(pixels)
+    assert bright>=.68,(name,"light coverage",bright)
 def home(width,height):
     viewport(width,height);reset_chat()
     ui.contains("NEXORA");ui.contains("Modo reunión")
     for label in ["Inicio","Flujos","Mi día","Conexiones","Dictar comando por voz","Enviar mensaje","Abrir perfil"]:assert_touch(label)
-    check_visible(width,height);ui.shot("design-"+str(width)+"-inicio")
+    check_visible(width,height);ui.shot("design-"+str(width)+"-inicio");assert_light("design-"+str(width)+"-inicio")
     if width>=720:
         start=bounds(find_desc("Inicio"))[0];end=bounds(find_desc("Conexiones"))[2]
         assert end-start<=580*2,(start,end)
@@ -48,9 +58,9 @@ def keyboard():
     assert_touch("Mi día");ui.choose("Mi día");ui.contains_scroll("QA responsive");ui.shot("design-320-tarea-guardada")
 def screens(width,height):
     ui.choose("Flujos");ui.contains("Centro de automatización");ui.contains_scroll("Configurar respuestas")
-    ui.contains_scroll("Mis rutinas");check_visible(width,height);ui.shot("design-"+str(width)+"-flujos")
-    ui.choose("Mi día");ui.contains("Mi día");ui.contains_scroll("QA responsive");check_visible(width,height);ui.shot("design-"+str(width)+"-mi-dia")
-    ui.choose("Conexiones");ui.contains("Conecta tu cuenta");ui.contains_scroll("Modelos y modo automático");check_visible(width,height);ui.shot("design-"+str(width)+"-conexiones")
+    ui.contains_scroll("Mis rutinas");check_visible(width,height);ui.shot("design-"+str(width)+"-flujos");assert_light("design-"+str(width)+"-flujos")
+    ui.choose("Mi día");ui.contains("Mi día");ui.contains_scroll("QA responsive");check_visible(width,height);ui.shot("design-"+str(width)+"-mi-dia");assert_light("design-"+str(width)+"-mi-dia")
+    ui.choose("Conexiones");ui.contains("Conecta tu cuenta");ui.contains_scroll("Modelos y modo automático");check_visible(width,height);ui.shot("design-"+str(width)+"-conexiones");assert_light("design-"+str(width)+"-conexiones")
     ui.choose("Modelos y modo automático",scroll=True);ui.contains_scroll("Selección manual bloqueada")
     ui.shot("design-"+str(width)+"-modelos")
     ui.choose("Mi día");ui.choose("Asistente proactivo");ui.contains("Asistente proactivo");ui.shot("design-"+str(width)+"-proactivo")
@@ -60,7 +70,7 @@ def launcher_icon():
     ui.adb("shell","input","keyevent","3");time.sleep(1)
     ui.adb("shell","input","swipe","390","1510","390","325","450");time.sleep(1)
     for _ in range(5):
-        if any("Nexora 0.14" in (n.get("text","")+" "+n.get("content-desc","")) for n in nodes()):
+        if any("Nexora 0.15" in (n.get("text","")+" "+n.get("content-desc","")) for n in nodes()):
             ui.shot("design-launcher-icon");return
         ui.adb("shell","input","swipe","390","1400","390","650","400");time.sleep(.5)
     ui.shot("design-launcher-not-found")
@@ -71,6 +81,12 @@ def main():
     assert os.environ.get("CI")=="true" and os.environ.get("GITHUB_ACTIONS")=="true"
     assert ui.adb("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
     home(320,640)
+    # Explicitly force dark OS mode on a disposable emulator, verify app remains light.
+    ui.adb("shell","cmd","uimode","night","yes")
+    try:
+        viewport(320,640);ui.contains("Hola, soy");ui.shot("design-system-dark-app-light");assert_light("design-system-dark-app-light")
+    finally:
+        ui.adb("shell","cmd","uimode","night","no");time.sleep(.8);ui.launch()
     ui.choose("Escribe un mensaje");ui.adb("shell","input","text","estoy%sen%suna%sreunion");ui.choose("Enviar mensaje")
     ui.hide_ime();ui.contains("Mensajería inteligente");ui.contains("En pausa");ui.shot("design-320-comando-reunion-sin-activar")
     if find_desc("Inicio") is None:ui.adb("shell","input","keyevent","4");time.sleep(.4)

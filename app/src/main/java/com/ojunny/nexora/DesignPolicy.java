@@ -2,8 +2,9 @@ package com.ojunny.nexora;
 
 /** Pure visual tokens and responsive constraints shared by all native screens. */
 final class DesignPolicy {
-    static final int BG=0xff0d171c, PANEL=0xff16232a, PANEL_ALT=0xff1c2d33, BORDER=0xff354c53;
-    static final int INK=0xfff1f5f1,MUTED=0xffb9c9c6,TEAL=0xff88e5cc,ACCENT=0xffadbef7,ACCENT_INK=0xff10251f;
+    static final int BG=0xfff4f7f3, PANEL=0xffffffff, PANEL_ALT=0xfff0f5f1, BORDER=0xffcbd9d1;
+    static final int INK=0xff172f29,MUTED=0xff4e655d,TEAL=0xff096d56,ACCENT=0xff405d98,ACCENT_INK=0xffffffff;
+    static final int TOP=0xfffbfcfa, TINT=0xffe1f1e8, TINT_BORDER=0xffb9d8c6, ERROR=0xffa42e28;
     static final int TOUCH_MIN=48, MAX_CONTENT=580;
     static int margin(int width){return width<=350?14:width<=550?18:24;}
     static int contentWidth(int available){return Math.min(MAX_CONTENT,Math.max(1,available));}

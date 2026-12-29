@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     private float fontScale(){return getResources().getConfiguration().fontScale;}
     private GradientDrawable round(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private GradientDrawable outline(int color,int radius,int stroke){GradientDrawable d=round(color,radius);d.setStroke(Math.max(1,dp(1)),stroke);return d;}
-    private Drawable ripple(int fill,int radius,int stroke){GradientDrawable shape=stroke==0?round(fill,radius):outline(fill,radius,stroke);return new RippleDrawable(ColorStateList.valueOf(0x337beac8),shape,round(0xffffffff,radius));}
+    private Drawable ripple(int fill,int radius,int stroke){GradientDrawable shape=stroke==0?round(fill,radius):outline(fill,radius,stroke);return new RippleDrawable(ColorStateList.valueOf(0x19096d56),shape,round(0xffffffff,radius));}
     private LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
     private LinearLayout row(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
     private Typeface typeface(int weight){Typeface base=Typeface.create("sans-serif",Typeface.NORMAL);return Build.VERSION.SDK_INT>=28?Typeface.create(base,weight,false):Typeface.create(weight>=600?"sans-serif-medium":"sans-serif",weight>=700?Typeface.BOLD:Typeface.NORMAL);}
@@ -84,7 +84,7 @@ public class MainActivity extends Activity {
         b.setPadding(dp(12),dp(12),dp(12),dp(12));b.setBackground(ripple(primary?TEAL:DesignPolicy.PANEL,24,primary?0:DesignPolicy.BORDER));b.setContentDescription(desc);
         b.setMinimumWidth(dp(48));b.setMinimumHeight(dp(48));b.setStateListAnimator(null);b.setElevation(0);b.setOnClickListener(v->action.run());return b;
     }
-    private LinearLayout card(){LinearLayout c=column();c.setBackground(outline(PANEL,20,0xff2b3d45));c.setPadding(dp(14),dp(13),dp(14),dp(13));return c;}
+    private LinearLayout card(){LinearLayout c=column();c.setBackground(outline(PANEL,20,DesignPolicy.BORDER));c.setPadding(dp(14),dp(13),dp(14),dp(13));return c;}
     private ScrollView pageScroll(){ScrollView sc=new ScrollView(this);sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(14));sc.setVerticalScrollBarEnabled(true);sc.setScrollbarFadingEnabled(true);return sc;}
     private LinearLayout boundedColumn(){
         LinearLayout v=new LinearLayout(this){
@@ -100,22 +100,22 @@ public class MainActivity extends Activity {
         if(screen==0&&target!=0&&(pendingCommand!=null||pendingChatReminder!=null||reminderClarification!=null||pendingDelegation!=null||!delegationClarification.isEmpty())){pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();history.settle("cancelled","Acción cancelada al salir de la conversación. No se ejecutó.");persistConversation();}
         if(screen==0&&target!=0)clearDelegation();
         if(target!=7&&routineRun!=null&&routineRun.active()){routineRun.stop();runResult="Rutina detenida al salir. Los pasos completados se conservan.";}
-        screen=target;final LinearLayout outer=column();root=outer;outer.setGravity(Gravity.CENTER_HORIZONTAL);outer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff101f25,BG,BG}));
+        screen=target;final LinearLayout outer=column();root=outer;outer.setGravity(Gravity.CENTER_HORIZONTAL);outer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{DesignPolicy.TOP,BG,BG}));
         int margin=DesignPolicy.margin(windowWidth());outer.setPadding(dp(margin),dp(8),dp(margin),dp(6));
         LinearLayout shell=boundedColumn();outer.addView(shell,new LinearLayout.LayoutParams(-1,-1));
         LinearLayout header=row();ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_nexora);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);header.addView(logo,new LinearLayout.LayoutParams(dp(42),dp(42)));
         LinearLayout titles=column();titles.setPadding(dp(10),0,dp(5),0);TextView brand=text("NEXORA",19,INK,true);brand.setLetterSpacing(.075f);titles.addView(brand);
         connection=text(connectionLabel(),12,(directMode&&direct.plan()||sessionVerified)?TEAL:MUTED,false);add(titles,connection,3,0);header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
         ImageButton profile=iconButton("profile","Abrir perfil",()->show(4),false);header.addView(profile,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        add(shell,header,0,10);View divider=new View(this);divider.setBackgroundColor(0xff273940);shell.addView(divider,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1))));
+        add(shell,header,0,10);View divider=new View(this);divider.setBackgroundColor(DesignPolicy.BORDER);shell.addView(divider,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1))));
         body=column();body.setPadding(0,dp(8),0,0);shell.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         if(target==0)chat();else if(target==1)actions();else if(target==2)taskPage();else if(target==3)connections();else if(target==4)settings();else if(target==6)modelPanel();else if(target==7)routinePage();else if(target==8)proactivePage();else if(target==9)calendarPage();else inbox();
-        LinearLayout nav=row();nav.setBackground(outline(0xff142229,24,0xff2a3e46));nav.setPadding(dp(3),dp(3),dp(3),dp(3));
+        LinearLayout nav=row();nav.setBackground(outline(PANEL,24,DesignPolicy.BORDER));nav.setPadding(dp(3),dp(3),dp(3),dp(3));
         String[] tabs={"Inicio","Flujos","Mi día","Conexiones"},glyphs={"home","flows","day","connections"};
         for(int k=0;k<4;k++){
             final int n=k;boolean selected=k==target||(k==1&&(target==5||target==7))||(k==3&&(target==4||target==6))||(k==2&&(target==8||target==9));
             LinearLayout tab=column();tab.setGravity(Gravity.CENTER);tab.setMinimumHeight(dp(52));tab.setPadding(0,dp(3),0,dp(3));tab.setBackground(ripple(0x00000000,18,0));
-            FrameLayout pill=new FrameLayout(this);if(selected)pill.setBackground(round(0xff29483f,16));
+            FrameLayout pill=new FrameLayout(this);if(selected)pill.setBackground(round(DesignPolicy.TINT,16));
             ImageView icon=new ImageView(this);icon.setImageDrawable(new NexoraGlyph(glyphs[k],selected?TEAL:MUTED));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER);pill.addView(icon,ip);tab.addView(pill,new LinearLayout.LayoutParams(dp(48),dp(30)));
             TextView caption=text(DesignPolicy.dockCaption(tabs[k],windowWidth(),fontScale()),11,selected?TEAL:MUTED,selected);caption.setMaxLines(1);caption.setEllipsize(android.text.TextUtils.TruncateAt.END);caption.setGravity(Gravity.CENTER);caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);tab.addView(caption,new LinearLayout.LayoutParams(-1,-2));
@@ -160,7 +160,7 @@ public class MainActivity extends Activity {
         if(history.empty()){
             LinearLayout intro=row();LinearLayout story=column();story.setPadding(0,0,dp(8),0);add(story,text("TU ASISTENTE PERSONAL",11,TEAL,true),4,5);
             add(story,text("Hola, soy "+config.name()+".",windowWidth()>=600?34:29,INK,true),0,5);add(story,text("¿En qué puedo ayudarte hoy?",15,MUTED,false),0,0);
-            intro.addView(story,new LinearLayout.LayoutParams(0,-2,1));NexoraOrb orb=new NexoraOrb(this);int size=windowWidth()>=600?112:76;intro.addView(orb,new LinearLayout.LayoutParams(dp(size),dp(size)));add(chatRows,intro,8,14);
+            intro.addView(story,new LinearLayout.LayoutParams(0,-2,1));NexoraOrb orb=new NexoraOrb(this);int size=windowWidth()>=600?94:68;intro.addView(orb,new LinearLayout.LayoutParams(dp(size),dp(size)));add(chatRows,intro,8,14);
             if(!managedSelected()&&(!directMode||!direct.plan())){
                 add(chatRows,text(directMode?"Has verificado tu identidad; autoriza el uso del plan para conversar." :BuildConfig.NEXORA_PRIVATE_PILOT?"Conecta tu PC para conversar con IA. Tus acciones locales no necesitan una cuenta.":"Conecta ChatGPT para conversar con IA. Tus acciones locales no necesitan una cuenta.",14,MUTED,false),0,6);
                 add(chatRows,button(loginButton(),this::accountPicker,true),0,10);
@@ -222,8 +222,8 @@ public class MainActivity extends Activity {
         LinearLayout a=row();tile(a,ia,ta,da,aa);if(DesignPolicy.columns(pageWidth(),fontScale())==1){add(parent,a,0,6);a=row();}tile(a,ib,tb,db,ab);add(parent,a,0,8);
     }
     private void tile(LinearLayout parent,String icon,String title,String detail,Runnable action){
-        LinearLayout c=column();c.setBackground(ripple(PANEL,18,0xff2c4248));c.setPadding(dp(11),dp(10),dp(11),dp(10));c.setMinimumHeight(dp(84));
-        ImageView symbol=new ImageView(this);symbol.setImageDrawable(new NexoraGlyph(glyphFor(title),TEAL));symbol.setScaleType(ImageView.ScaleType.FIT_CENTER);symbol.setPadding(dp(5),dp(5),dp(5),dp(5));symbol.setBackground(round(0xff233c3a,12));symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout c=column();c.setBackground(ripple(PANEL,18,DesignPolicy.BORDER));c.setPadding(dp(11),dp(10),dp(11),dp(10));c.setMinimumHeight(dp(84));
+        ImageView symbol=new ImageView(this);symbol.setImageDrawable(new NexoraGlyph(glyphFor(title),TEAL));symbol.setScaleType(ImageView.ScaleType.FIT_CENTER);symbol.setPadding(dp(5),dp(5),dp(5),dp(5));symbol.setBackground(round(DesignPolicy.TINT,12));symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         if(pageWidth()<400){c.addView(symbol,new LinearLayout.LayoutParams(dp(30),dp(30)));add(c,text(title,14,INK,true),5,3);}
         else{LinearLayout heading=row();heading.addView(symbol,new LinearLayout.LayoutParams(dp(30),dp(30)));TextView name=text(title,14,INK,true);name.setPadding(dp(8),0,0,0);heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));add(c,heading,0,4);}
         add(c,text(detail,12,MUTED,false),0,0);c.setClickable(true);c.setFocusable(true);c.setContentDescription(title+", "+detail);c.setOnClickListener(v->action.run());
@@ -234,10 +234,10 @@ public class MainActivity extends Activity {
         if(Arrays.asList("status","result","error","cancelled","action").contains(m.role())){
             LinearLayout state=column();state.setPadding(dp(10),dp(7),dp(10),dp(7));state.setBackground(outline(PANEL,16,DesignPolicy.BORDER));
             String label=switch(m.role()){case "result"->"RESULTADO";case "action"->"ACCIÓN LOCAL";case "error"->"NO COMPLETADO";case "cancelled"->"CANCELADO";default->"INFORMACIÓN";};
-            add(state,text(label,11,m.role().equals("error")?0xffffbdaf:TEAL,true),0,3);add(state,text(m.text(),14,INK,false),0,0);add(chatRows,state,1,6);return;
+            add(state,text(label,11,m.role().equals("error")?DesignPolicy.ERROR:TEAL,true),0,3);add(state,text(m.text(),14,INK,false),0,0);add(chatRows,state,1,6);return;
         }
         boolean own=m.role().equals("user")||m.role().equals("local");LinearLayout c=column();c.setPadding(dp(14),dp(10),dp(14),dp(10));
-        if(own)c.setBackground(outline(0xff203a3a,18,0xff35514c));
+        if(own)c.setBackground(outline(DesignPolicy.TINT,18,DesignPolicy.TINT_BORDER));
         add(c,text(own?"TÚ":config.name().toUpperCase(Locale.ROOT),11,own?TEAL:ACCENT,true),0,5);
         TextView content=text(m.text(),16,INK,false);content.setTextIsSelectable(true);add(c,content,0,0);
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(5);p.bottomMargin=dp(6);if(own)p.leftMargin=dp(24);else p.rightMargin=dp(12);chatRows.addView(c,p);
@@ -558,8 +558,8 @@ pendingDelegation=proposal;
         dayHeader.addView(button("Consultar mi agenda",()->show(9),false),new LinearLayout.LayoutParams(-2,-2));add(content,dayHeader,1,4);
         add(content,text("Un espacio para lo que realmente importa.",14,MUTED,false),0,12);
         LinearLayout summary=card();LinearLayout overview=row();LinearLayout metric=column();add(metric,text("TU PROGRESO",10,TEAL,true),0,3);add(metric,text(done+" de "+list.size()+" tareas",23,INK,true),0,0);overview.addView(metric,new LinearLayout.LayoutParams(0,-2,1));
-        TextView count=text(list.size()-done+" pendientes",12,MUTED,true);count.setGravity(Gravity.CENTER);count.setPadding(dp(8),dp(6),dp(8),dp(6));count.setBackground(round(0xff263b3c,14));overview.addView(count,new LinearLayout.LayoutParams(-2,-2));add(summary,overview,0,6);
-        ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(Math.max(1,list.size()));bar.setProgress(done);bar.setProgressTintList(ColorStateList.valueOf(TEAL));bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xff3b5057));add(summary,bar,2,3);add(summary,text("Guardado en este dispositivo · funciona sin internet",11,MUTED,false),3,0);add(content,summary,0,8);
+        TextView count=text(list.size()-done+" pendientes",12,MUTED,true);count.setGravity(Gravity.CENTER);count.setPadding(dp(8),dp(6),dp(8),dp(6));count.setBackground(round(DesignPolicy.TINT,14));overview.addView(count,new LinearLayout.LayoutParams(-2,-2));add(summary,overview,0,6);
+        ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(Math.max(1,list.size()));bar.setProgress(done);bar.setProgressTintList(ColorStateList.valueOf(TEAL));bar.setProgressBackgroundTintList(ColorStateList.valueOf(DesignPolicy.TINT_BORDER));add(summary,bar,2,3);add(summary,text("Guardado en este dispositivo · funciona sin internet",11,MUTED,false),3,0);add(content,summary,0,8);
         Button assistant=button("Asistente proactivo",()->show(8),false),create=button("＋  Nueva tarea",this::newTask,true);
         if(windowWidth()>=350&&fontScale()<=1.2f){LinearLayout pair=row();pair.setGravity(Gravity.TOP);LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-2,1);left.rightMargin=dp(5);pair.addView(assistant,left);LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-2,1);right.leftMargin=dp(5);pair.addView(create,right);add(content,pair,0,11);}
         else{add(content,assistant,0,5);add(content,create,0,10);}
@@ -904,7 +904,7 @@ pendingDelegation=proposal;
         add(content,button("Volver a conexiones",()->show(3),false),0,8);
     }
     private void connectionCard(LinearLayout parent,String icon,String title,String status,String detail,Runnable action,boolean active){
-        LinearLayout c=card();LinearLayout header=row();TextView badge=text(icon,15,active?TEAL:ACCENT,true);badge.setGravity(Gravity.CENTER);badge.setBackground(round(0xff263b3c,22));header.addView(badge,new LinearLayout.LayoutParams(dp(46),dp(46)));LinearLayout t=column();t.setPadding(dp(10),0,0,0);add(t,text(title,16,INK,true),0,3);add(t,text("● "+status,12,active?TEAL:MUTED,true),0,0);header.addView(t,new LinearLayout.LayoutParams(0,-2,1));add(c,header,0,7);add(c,text(detail,13,MUTED,false),0,7);add(c,button("Administrar",action,false),0,0);add(parent,c,0,8);
+        LinearLayout c=card();LinearLayout header=row();TextView badge=text(icon,15,active?TEAL:ACCENT,true);badge.setGravity(Gravity.CENTER);badge.setBackground(round(DesignPolicy.TINT,22));header.addView(badge,new LinearLayout.LayoutParams(dp(46),dp(46)));LinearLayout t=column();t.setPadding(dp(10),0,0,0);add(t,text(title,16,INK,true),0,3);add(t,text("● "+status,12,active?TEAL:MUTED,true),0,0);header.addView(t,new LinearLayout.LayoutParams(0,-2,1));add(c,header,0,7);add(c,text(detail,13,MUTED,false),0,7);add(c,button("Administrar",action,false),0,0);add(parent,c,0,8);
     }
     private void inbox(){
         ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
@@ -1125,7 +1125,7 @@ pendingDelegation=proposal;
         add(privacy,text("El historial se guarda por cuenta y no se comparte entre proveedores. En conversación IA, hasta 10 turnos completados y dentro de los límites de longitud se envían como contexto; las acciones locales, mensajes fallidos y borradores de WhatsApp no.",13,MUTED,false),0,7);
         add(privacy,button("Borrar todos los historiales",()->{if(busy)return;new AlertDialog.Builder(this).setTitle("Borrar todo el historial").setMessage("Elimina todas las conversaciones de este teléfono, sin borrar las tareas ni cuentas.").setNegativeButton("Cancelar",null).setPositiveButton("Borrar",(d,w)->{vault.clearAll();history.clear();pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();notice("Historiales borrados.");}).show();},false),0,5);
         add(privacy,button("Asistente digital de Android",()->{try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception e){notice("Busca Asistente digital en Ajustes.");}},false),3,0);add(content,privacy,0,10);
-        add(content,text("Nexora Assistant  •  " + (BuildConfig.DEBUG?"0.14 Preview":"0.14") + (configuredManaged()?"\nConecta tu cuenta para utilizar el servicio administrado de Nexora.":"\nChatGPT usa la autorización oficial; OpenClaw es una conexión avanzada independiente.") + " La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
+        add(content,text("Nexora Assistant  •  " + (BuildConfig.DEBUG?"0.15 Preview":"0.15") + (configuredManaged()?"\nConecta tu cuenta para utilizar el servicio administrado de Nexora.":"\nChatGPT usa la autorización oficial; OpenClaw es una conexión avanzada independiente.") + " La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
     }
         private String directManualModel(){try{JSONObject a=direct.active();return a==null?"":a.optString("manual");}catch(Exception e){return "";}}
     private String directRequestedModel(){return config.automatic()?"auto":directManualModel();}

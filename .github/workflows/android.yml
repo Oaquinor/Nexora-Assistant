@@ -46,9 +46,9 @@ jobs:
           path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Verify distributed package and compile separate accelerated QA APK
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview14'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview15'"
           gradle --no-daemon :app:assembleDebug -PnexoraFastFollowupQa=true
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview14qa'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview15qa'"
       - uses: actions/upload-artifact@v4
         with:
           name: Nexora-Fast-Followup-TEST-ONLY
@@ -104,12 +104,74 @@ jobs:
           adb shell input keyevent 82
           adb install smoke-apk/app-debug.apk
           bash scripts/build-qa-notification.sh
+          python3 -m pip install Pillow
           python3 scripts/smoke_android.py
           python3 scripts/smoke_design.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Nexora-native-smoke
+          path: |
+            smoke-results
+            emulator.log
+          if-no-files-found: ignore
+
+  light-appearance-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nexora-Android-QA
+          path: smoke-apk
+      - name: Set isolated emulator directories
+        run: |
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/nexora-avd" >> "$GITHUB_ENV"
+          echo "ANDROID_USER_HOME=$RUNNER_TEMP/nexora-android" >> "$GITHUB_ENV"
+      - name: Install emulator and launch synthetic device
+        run: |
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          manager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          "$manager" --sdk_root="$ANDROID_HOME" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          avdmanager="$(dirname "$manager")/avdmanager"
+          mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
+          echo no | "$avdmanager" create avd -n nexora-qa -k 'system-images;android-35;google_apis;x86_64' -p "$ANDROID_AVD_HOME/nexora-qa.avd" --force
+          # avdmanager and the emulator may use different default directories.
+          # Use one explicit directory and fail immediately if it is not visible.
+          if [[ ! -f "$ANDROID_AVD_HOME/nexora-qa.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/nexora-qa.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nexora-qa.ini"
+          fi
+          test -f "$ANDROID_AVD_HOME/nexora-qa.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx nexora-qa
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd nexora-qa -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics > emulator.log 2>&1 &
+      - name: Native light appearance before full regression
+        run: |
+          if ! timeout 300 adb wait-for-device; then
+            cat emulator.log
+            exit 1
+          fi
+          for i in {1..60}; do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = '1' ]; then break; fi
+            sleep 5
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = '1'
+          adb shell input keyevent 82
+          adb install smoke-apk/app-debug.apk
+          python3 -m pip install Pillow
+          python3 scripts/smoke_light.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Nexora-light-appearance-smoke
           path: |
             smoke-results
             emulator.log
@@ -236,17 +298,17 @@ jobs:
           adb install smoke-apk/app-debug.apk
           adb shell wm size 780x1688
           adb shell wm density 320
-          adb shell pm grant com.ojunny.nexora.preview14 android.permission.POST_NOTIFICATIONS
-          adb shell pm grant com.ojunny.nexora.preview14 android.permission.READ_CALENDAR
+          adb shell pm grant com.ojunny.nexora.preview15 android.permission.POST_NOTIFICATIONS
+          adb shell pm grant com.ojunny.nexora.preview15 android.permission.READ_CALENDAR
           adb install delegation-test/app-debug-androidTest.apk
           mkdir -p smoke-results
           trap 'adb logcat -d -s NexoraDelegationQA AndroidRuntime > smoke-results/instrumentation-log.txt || true; adb exec-out screencap -p > smoke-results/instrumentation-final-screen.png || true' EXIT
-          timeout 180 adb shell am instrument -w -r com.ojunny.nexora.preview14.test/com.ojunny.nexora.qa.DelegationInstrumentation | tee delegation-result.txt
+          timeout 180 adb shell am instrument -w -r com.ojunny.nexora.preview15.test/com.ojunny.nexora.qa.DelegationInstrumentation | tee delegation-result.txt
           grep -F 'PASS: synthetic plan review' delegation-result.txt
           grep -E '^INSTRUMENTATION_CODE: -1[[:space:]]*$' delegation-result.txt
-          adb exec-out run-as com.ojunny.nexora.preview14 cat files/delegation-review.png > smoke-results/delegation-review.png
-          adb exec-out run-as com.ojunny.nexora.preview14 cat files/delegation-result.png > smoke-results/delegation-result.png
-          adb exec-out run-as com.ojunny.nexora.preview14 cat files/calendar-agenda.png > smoke-results/calendar-agenda.png
+          adb exec-out run-as com.ojunny.nexora.preview15 cat files/delegation-review.png > smoke-results/delegation-review.png
+          adb exec-out run-as com.ojunny.nexora.preview15 cat files/delegation-result.png > smoke-results/delegation-result.png
+          adb exec-out run-as com.ojunny.nexora.preview15 cat files/calendar-agenda.png > smoke-results/calendar-agenda.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -12,6 +12,14 @@ public class DesignPolicyTest {
         assertTrue(DesignPolicy.contrast(DesignPolicy.ACCENT,DesignPolicy.PANEL)>=4.5);
         assertTrue(DesignPolicy.contrast(DesignPolicy.ACCENT_INK,DesignPolicy.TEAL)>=4.5);
     }
+    @Test public void lightSurfaceAndTintRemainReadable(){
+        assertTrue(DesignPolicy.contrast(DesignPolicy.BG,0xff000000)>15.0);
+        assertTrue(DesignPolicy.contrast(DesignPolicy.PANEL,0xff000000)>20.0);
+        for(int bg:new int[]{DesignPolicy.TOP,DesignPolicy.BG,DesignPolicy.PANEL,DesignPolicy.PANEL_ALT,DesignPolicy.TINT}){
+            for(int fg:new int[]{DesignPolicy.INK,DesignPolicy.MUTED,DesignPolicy.TEAL,DesignPolicy.ACCENT,DesignPolicy.ERROR})
+                assertTrue("Contrast "+Integer.toHexString(bg)+"/"+Integer.toHexString(fg),DesignPolicy.contrast(fg,bg)>=4.5);
+        }
+    }
     @Test public void compactDockLabelRespectsLargeText(){
         assertEquals("Conexiones",DesignPolicy.dockCaption("Conexiones",320,1f));
         assertEquals("Conex.",DesignPolicy.dockCaption("Conexiones",320,1.3f));
