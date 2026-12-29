@@ -31,7 +31,9 @@ public class MainActivity extends Activity {
     private EditText input; private TextView connection; private View send,conversationReset,conversationFooter; private String chatDraft="";
     private Conversation history=new Conversation();private ConversationVault vault;private String chatScope="",partialText="";private TextView streamingText;
     private ConversationRequest chatRequest;private LocalCommand pendingCommand;private SpanishClarification.Draft pendingChatReminder,reminderClarification;
-    private boolean awaitingChatPermission,historyWarning;
+    private boolean awaitingChatPermission,historyWarning,delegationMode;
+    private DelegationPlan pendingDelegation;private String delegationClarification="";private Button delegationToggle;
+    private void clearDelegation(){pendingDelegation=null;delegationClarification="";delegationMode=false;}
     private boolean chatRunning(){return chatRequest!=null;}
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private TextToSpeech tts; private boolean ttsReady=false,busy=false,drafting=false; private int screen=0; private volatile int requestGeneration=0; private volatile int draftEpoch=0;
@@ -85,7 +87,9 @@ public class MainActivity extends Activity {
         boolean restoreFocus=screen==0&&target==0&&input!=null&&input.hasFocus();
         if(screen==0&&input!=null)chatDraft=input.getText().toString();input=null;conversationReset=null;conversationFooter=null;
         if(screen==5&&target!=5)draftEpoch++;
-        if(screen==0&&target!=0&&(pendingCommand!=null||pendingChatReminder!=null||reminderClarification!=null)){pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;history.settle("cancelled","Acción cancelada al salir de la conversación. No se ejecutó.");persistConversation();}
+        if(screen==0&&target!=0&&delegationMode&&chatRunning()){cancelChat();clearDelegation();}
+        if(screen==0&&target!=0&&(pendingCommand!=null||pendingChatReminder!=null||reminderClarification!=null||pendingDelegation!=null||!delegationClarification.isEmpty())){pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();history.settle("cancelled","Acción cancelada al salir de la conversación. No se ejecutó.");persistConversation();}
+        if(screen==0&&target!=0)clearDelegation();
         if(target!=7&&routineRun!=null&&routineRun.active()){routineRun.stop();runResult="Rutina detenida al salir. Los pasos completados se conservan.";}
         screen=target;final LinearLayout outer=column();root=outer;outer.setGravity(Gravity.CENTER_HORIZONTAL);outer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff101f25,BG,BG}));
         int margin=DesignPolicy.margin(windowWidth());outer.setPadding(dp(margin),dp(8),dp(margin),dp(6));
@@ -127,11 +131,12 @@ public class MainActivity extends Activity {
     private void chat(){
         chatScroll=pageScroll();chatScroll.setFillViewport(true);chatRows=column();chatScroll.addView(chatRows);body.addView(chatScroll,new LinearLayout.LayoutParams(-1,0,1));
         chatDraft=chatDraft==null?"":chatDraft;
-        LinearLayout composer=row();composer.setGravity(Gravity.BOTTOM);input=new EditText(this);input.setTextColor(INK);input.setHintTextColor(MUTED);input.setHint("Pide algo a "+config.name()+"…");input.setContentDescription("Escribe un mensaje");input.setTextSize(16);input.setTypeface(typeface(400));input.setMaxLines(4);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setPadding(dp(14),dp(11),dp(14),dp(11));input.setMinimumHeight(dp(48));input.setBackground(outline(PANEL,24,DesignPolicy.BORDER));input.setText(chatDraft);composer.addView(input,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout composer=row();composer.setGravity(Gravity.BOTTOM);input=new EditText(this);input.setTextColor(INK);input.setHintTextColor(MUTED);input.setHint(delegationMode?"Describe el encargo…":"Pide algo a "+config.name()+"…");input.setContentDescription("Escribe un mensaje");input.setTextSize(16);input.setTypeface(typeface(400));input.setMaxLines(4);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setPadding(dp(14),dp(11),dp(14),dp(11));input.setMinimumHeight(dp(48));input.setBackground(outline(PANEL,24,DesignPolicy.BORDER));input.setText(chatDraft);composer.addView(input,new LinearLayout.LayoutParams(0,-2,1));
         ImageButton mic=iconButton("mic","Dictar comando por voz",this::listen,false);LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(dp(48),dp(48));mp.leftMargin=dp(6);composer.addView(mic,mp);
         send=iconButton("send","Enviar mensaje",()->{if(chatRunning())cancelChat();else submit();},true);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(48),dp(48));sp.leftMargin=dp(6);composer.addView(send,sp);add(body,composer,6,0);
         LinearLayout lower=row();conversationFooter=lower;TextView hint=text(vault.enabled()?"Historial cifrado en este teléfono":"Historial no guardado",11,MUTED,false);hint.setPadding(dp(6),0,dp(4),0);lower.addView(hint,new LinearLayout.LayoutParams(0,-2,1));
-        conversationReset=button("＋  Nueva conversación",this::newConversation,false);lower.addView(conversationReset,new LinearLayout.LayoutParams(-2,-2));add(body,lower,3,0);
+        conversationReset=button("＋  Nueva conversación",this::newConversation,false);lower.addView(conversationReset,new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout controls=column();controls.addView(lower);delegationToggle=button(delegationMode?"Modo encargo activo · volver a conversar":"✦  Delegar con IA",this::toggleDelegation,delegationMode);add(controls,delegationToggle,3,0);conversationFooter=controls;add(body,controls,3,0);
         renderChat();
     }
     private void fillComposer(String value){if(screen!=0)show(0);input.setText(value);input.setSelection(value.length());input.requestFocus();}
@@ -164,17 +169,23 @@ public class MainActivity extends Activity {
                 add(clarification,text("Responde aquí para completar el recordatorio.",14,MUTED,false),0,5);
                 add(clarification,button("Cancelar recordatorio",this::cancelLocal,false),0,0);add(chatRows,clarification,0,8);
             }
-            if(pendingCommand!=null||pendingChatReminder!=null){
+            if(pendingCommand!=null||pendingChatReminder!=null||pendingDelegation!=null){
                 LinearLayout pending=card();add(pending,text(awaitingChatPermission?"Esperando permiso de Android":"Confirmación requerida",13,TEAL,true),0,4);
-                if(!awaitingChatPermission)add(pending,button("Confirmar acción",this::approveLocal,true),0,5);
+                if(!awaitingChatPermission)add(pending,button(pendingDelegation!=null?"Confirmar plan":"Confirmar acción",this::approveLocal,true),0,5);
                 add(pending,button("Cancelar acción",this::cancelLocal,false),0,0);add(chatRows,pending,0,8);
+            }
+            if(!delegationClarification.isEmpty()){
+                LinearLayout prompt=card();add(prompt,text("Completa el encargo con tu respuesta. No se ha creado ninguna acción.",13,MUTED,false),0,5);
+                add(prompt,button("Cancelar encargo",this::cancelLocal,false),0,0);add(chatRows,prompt,0,8);
             }
             String retry=history.retryText();if(!retry.isEmpty()&&!busy&&!chatRunning()){
                 add(chatRows,button(directMode&&direct.plan()||managedSelected()?"Reintentar mensaje":"Conectar para conversar",directMode&&direct.plan()||managedSelected()?()->fillComposer(retry):this::accountPicker,false),0,6);
             }
         }
-        if(send instanceof ImageButton){ImageButton b=(ImageButton)send;b.setImageDrawable(new NexoraGlyph(chatRunning()?"stop":"send",DesignPolicy.ACCENT_INK));b.setContentDescription(chatRunning()?"Detener respuesta":"Enviar mensaje");b.setEnabled(chatRunning()||!busy&&pendingCommand==null&&pendingChatReminder==null);b.setAlpha(b.isEnabled()?1f:.55f);}
+        if(send instanceof ImageButton){ImageButton b=(ImageButton)send;b.setImageDrawable(new NexoraGlyph(chatRunning()?"stop":"send",DesignPolicy.ACCENT_INK));b.setContentDescription(chatRunning()?"Detener respuesta":"Enviar mensaje");b.setEnabled(chatRunning()||!busy&&pendingCommand==null&&pendingChatReminder==null&&pendingDelegation==null);b.setAlpha(b.isEnabled()?1f:.55f);}
         if(conversationReset!=null)conversationReset.setEnabled(!busy||chatRunning());
+        if(delegationToggle!=null){delegationToggle.setText(delegationMode?"Modo encargo activo · volver a conversar":"✦  Delegar con IA");delegationToggle.setEnabled(!busy&&pendingCommand==null&&pendingChatReminder==null&&pendingDelegation==null&&reminderClarification==null);}
+        if(input!=null)input.setHint(delegationMode?"Describe el encargo…":"Pide algo a "+config.name()+"…");
         if(!history.empty())scroll();
     }
     private boolean restoreInputScroll(){return !chatDraft.isEmpty();}
@@ -230,15 +241,16 @@ public class MainActivity extends Activity {
     private void newConversation(){
         if(busy&&!chatRunning())return;
         new AlertDialog.Builder(this).setTitle("Nueva conversación").setMessage("Borrarás el historial actual de este dispositivo. Las tareas y recordatorios se conservan.").setNegativeButton("Cancelar",null).setPositiveButton("Borrar y continuar",(d,w)->{
-            if(chatRunning())cancelChat();pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;history.clear();vault.clear(chatScope);chatDraft="";if(input!=null)input.setText("");if(tts!=null)tts.stop();renderChat();
+            if(chatRunning())cancelChat();pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();history.clear();vault.clear(chatScope);chatDraft="";if(input!=null)input.setText("");if(tts!=null)tts.stop();renderChat();
         }).show();
     }
     private void hideComposerKeyboard(){if(input!=null){((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(),0);input.clearFocus();}}
     private void submit(){if(input!=null)submitText(input.getText().toString());}
     private void submitText(String value){
-        if(busy||pendingCommand!=null||pendingChatReminder!=null)return;String s=value.trim();if(s.isEmpty())return;
+        if(busy||pendingCommand!=null||pendingChatReminder!=null||pendingDelegation!=null)return;String s=value.trim();if(s.isEmpty())return;
         if(s.length()>8000){notice("El mensaje es demasiado largo.");return;}if(input!=null)input.setText("");chatDraft="";
         if(reminderClarification!=null){clarifyReminder(s);return;}
+        if(delegationMode){submitDelegation(s);return;}
         String task=ConversationAction.taskTitle(s);
         if(task!=null){append("local",s);try{tasks.add(task);append("result","Tarea añadida a Mi día.");}catch(IllegalArgumentException e){append("error",e.getMessage());}return;}
         if(SpanishClarification.reminderRequest(s)){
@@ -278,6 +290,83 @@ public class MainActivity extends Activity {
                 finishTurn("error","No se completó la respuesta. "+safeFailure(e)+" Puedes revisar y volver a enviar.");});}
         });
     }
+    private void toggleDelegation(){
+        if(busy||pendingCommand!=null||pendingChatReminder!=null||pendingDelegation!=null||reminderClarification!=null)return;
+        if(!delegationClarification.isEmpty()){cancelLocal();show(0);return;}
+        if(!delegationMode&&(!directMode||!direct.plan())&&!managedSelected()){
+            notice("Conecta tu cuenta de IA para interpretar encargos libres. Las acciones locales siguen disponibles.");
+            accountPicker();return;
+        }
+        delegationMode=!delegationMode;show(0);if(input!=null){input.requestFocus();input.setSelection(input.length());}
+    }
+    private void submitDelegation(String value){
+        if(SpanishClarification.cancellation(value)&&!delegationClarification.isEmpty()){cancelLocal();show(0);return;}
+        String previous=delegationClarification;
+        String requestText=previous.isEmpty()?value:previous+"\nRespuesta adicional del usuario: "+value;
+        if(requestText.length()>4000){notice("Describe el encargo en hasta 4000 caracteres.");return;}
+        if((!directMode||!direct.plan())&&!managedSelected()){append("local",value);append("error","Conecta una cuenta con acceso a IA para interpretar el encargo.");return;}
+        if(!previous.isEmpty())history.settle("local",value);else append("local",value);
+        delegationClarification="";hideComposerKeyboard();
+        final int gen=++requestGeneration; final boolean official=directMode; final String origin=config.origin();
+        final String model=official?directRequestedModel():config.requestedModel(),scope=chatScope;
+        final ConversationRequest op=new ConversationRequest();chatRequest=op;busy=true;partialText="";
+        append("pending","Interpretando el encargo");
+        worker.submit(()->{
+            try{
+                JSONArray messages=DelegationPlan.request(requestText,java.time.ZonedDateTime.now());
+                GatewayClient.ChatResult result=official?ChatGptClient.chat(direct,model,messages,op,null):GatewayClient.plan(origin,config.token(),model,messages,op);
+                op.check();DelegationPlan proposal=DelegationPlan.parse(result.text,java.time.ZonedDateTime.now());op.check();
+                runOnUiThread(()->{
+                    if(chatRequest!=op||gen!=requestGeneration||isDestroyed()||!scope.equals(chatScope))return;
+                    chatRequest=null;busy=false;partialText="";sessionVerified=true;lastRoute=result.selected;
+                    if(screen!=0||!delegationMode){finishTurn("cancelled","El encargo dejó de estar vigente. No se ejecutó nada.");return;}
+                    presentDelegation(proposal,requestText);
+                });
+            }catch(Exception e){runOnUiThread(()->{
+                if(chatRequest!=op||gen!=requestGeneration||isDestroyed())return;
+                chatRequest=null;busy=false;partialText="";sessionVerified=false;
+                finishTurn("error",e instanceof JSONException?"La IA no devolvió una propuesta válida y permitida. No se ejecutó nada.":"No se completó el encargo. "+safeFailure(e)+" No se ejecutó nada.");
+            });}
+        });
+    }
+    private void presentDelegation(DelegationPlan proposal,String requestText){
+        if(proposal.question!=null){delegationClarification=requestText;finishTurn("status",proposal.question);append("pending","Esperando datos del encargo");return;}
+                    if(proposal.command!=null){pendingCommand=proposal.command;finishTurn("action",commandLabel(proposal.command)+(proposal.command.arg().isEmpty()?"":" · "+proposal.command.arg())+". Revisa esta propuesta. No se ejecutó nada.");append("pending","Esperando confirmación");return;}
+                    pendingDelegation=proposal;StringBuilder review=new StringBuilder("Propuesta de IA. Revisa antes de confirmar; no se ha creado nada.\n");
+                    for(DelegationPlan.Item item:proposal.items){
+                        review.append("• ").append(item.title());
+                        if(item.due()!=0)review.append(" · ").append(java.text.DateFormat.getDateTimeInstance().format(new Date(item.due())));
+                        else review.append(" · sin aviso");
+                        review.append("\n");
+                    }
+                    finishTurn("action",review.toString().trim());append("pending","Esperando confirmación del plan");
+    }
+    private void approveDelegation(){
+        DelegationPlan plan=pendingDelegation;if(plan==null||awaitingChatPermission)return;
+        if(!plan.current(System.currentTimeMillis())){pendingDelegation=null;finishTurn("error","Una hora del plan ya venció. No se creó ninguna tarea; solicita una nueva propuesta.");return;}
+        if(plan.reminders()&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+            awaitingChatPermission=true;renderChat();requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},125);return;
+        }
+        applyDelegation();
+    }
+    private void applyDelegation(){
+        DelegationPlan plan=pendingDelegation;pendingDelegation=null;awaitingChatPermission=false;if(plan==null)return;
+        if(!plan.current(System.currentTimeMillis())||plan.reminders()&&!reminders.allowed()){finishTurn("error","El plan venció o Android no permite notificaciones. No se creó ninguna tarea.");return;}
+        List<String> ids;
+        try{
+            ArrayList<String> titles=new ArrayList<>();for(DelegationPlan.Item item:plan.items)titles.add(item.title());
+            ids=tasks.addBatch(titles);
+        }catch(Exception e){finishTurn("error","No se pudieron guardar las tareas del plan. Revisa el espacio en Mi día.");return;}
+        int scheduled=0,failed=0;StringBuilder details=new StringBuilder();
+        for(int i=0;i<ids.size();i++){
+            DelegationPlan.Item item=plan.items.get(i);
+            if(item.due()==0)continue;
+            try{if(reminders.schedule(ids.get(i),item.due(),0,0)){scheduled++;continue;}}catch(Exception ignored){}
+            failed++;details.append("\n• ").append(item.title());
+        }
+        finishTurn(failed==0?"result":"error",ids.size()+" tareas creadas en Mi día. "+scheduled+" avisos programados."
+            +(failed==0?(scheduled>0?" Android puede retrasar los avisos.":""):" "+failed+" avisos no se programaron; estas tareas sí se guardaron, sin aviso:"+details+"\nRevísalas en Mi día. No repitas todo el plan."));
+    }
     private void offerReminder(SpanishClarification.Draft draft){
         if(draft.ready()){
             reminderClarification=null;pendingChatReminder=draft;
@@ -298,8 +387,9 @@ public class MainActivity extends Activity {
         if(chatRequest==null)return;ConversationRequest old=chatRequest;chatRequest=null;old.cancel();requestGeneration++;busy=false;partialText="";if(tts!=null)tts.stop();
         finishTurn("cancelled","Respuesta detenida en Nexora; el proveedor podría haber procesado parte de la solicitud. No se reintentará automáticamente.");
     }
-    private void cancelLocal(){pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;finishTurn("cancelled","Acción cancelada. No se ejecutó.");}
+    private void cancelLocal(){pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();finishTurn("cancelled","Acción cancelada. No se ejecutó.");}
     private void approveLocal(){
+        if(pendingDelegation!=null){approveDelegation();return;}
         if(pendingCommand!=null){LocalCommand c=pendingCommand;pendingCommand=null;renderChat();execute(c,true);return;}
         if(pendingChatReminder==null||awaitingChatPermission)return;
         if(!ReminderPolicy.validSchedule(pendingChatReminder.due(),System.currentTimeMillis())){pendingChatReminder=null;finishTurn("error","La hora confirmada ya venció o no es válida. No se creó el recordatorio. Vuelve a solicitarlo.");return;}
@@ -836,7 +926,7 @@ public class MainActivity extends Activity {
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){pendingTorch=enable;pendingTorchChat=inChat;if(inChat)notice("Android solicita permiso de cámara para la linterna.");requestPermissions(new String[]{android.Manifest.permission.CAMERA},121);return;}
         try{android.hardware.camera2.CameraManager cm=(android.hardware.camera2.CameraManager)getSystemService(CAMERA_SERVICE);for(String id:cm.getCameraIdList()){android.hardware.camera2.CameraCharacteristics c=cm.getCameraCharacteristics(id);if(Boolean.TRUE.equals(c.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE))){cm.setTorchMode(id,enable);actionOutcome(inChat,true,enable?"Linterna encendida":"Linterna apagada");return;}}actionOutcome(inChat,false,"Este dispositivo no tiene flash disponible.");}catch(Exception e){actionOutcome(inChat,false,"No se pudo controlar la linterna.");}
     }
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==121){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)torch(pendingTorch,pendingTorchChat);else if(pendingTorchChat)finishTurn("error","Permiso de cámara denegado; no se cambió la linterna.");pendingTorchChat=false;}if(request==122){String id=pendingReminderId;long when=pendingReminderAt;int interval=pendingFollowInterval,repeats=pendingFollowRepeats;pendingReminderId=null;pendingReminderAt=0;pendingFollowInterval=0;pendingFollowRepeats=0;if(id!=null&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)scheduleReminder(id,when,interval,repeats);else notice("No se programó el aviso: permiso de notificaciones no concedido.");}if(request==124){if(screen==0&&pendingChatReminder!=null&&awaitingChatPermission){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)createChatReminder();else{pendingChatReminder=null;awaitingChatPermission=false;finishTurn("error","Permiso de notificaciones denegado. No se creó el recordatorio.");}}}if(request==123&&pendingAlertOptIn){pendingAlertOptIn=false;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)enableSuggestionAlerts();else{notice("Avisos de sugerencias desactivados.");show(8);}}}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==121){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)torch(pendingTorch,pendingTorchChat);else if(pendingTorchChat)finishTurn("error","Permiso de cámara denegado; no se cambió la linterna.");pendingTorchChat=false;}if(request==122){String id=pendingReminderId;long when=pendingReminderAt;int interval=pendingFollowInterval,repeats=pendingFollowRepeats;pendingReminderId=null;pendingReminderAt=0;pendingFollowInterval=0;pendingFollowRepeats=0;if(id!=null&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)scheduleReminder(id,when,interval,repeats);else notice("No se programó el aviso: permiso de notificaciones no concedido.");}if(request==124){if(screen==0&&pendingChatReminder!=null&&awaitingChatPermission){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)createChatReminder();else{pendingChatReminder=null;awaitingChatPermission=false;finishTurn("error","Permiso de notificaciones denegado. No se creó el recordatorio.");}}}if(request==125){if(screen==0&&pendingDelegation!=null&&awaitingChatPermission){awaitingChatPermission=false;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)applyDelegation();else{pendingDelegation=null;finishTurn("error","Permiso denegado. No se creó ninguna tarea del plan.");}}}if(request==123&&pendingAlertOptIn){pendingAlertOptIn=false;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)enableSuggestionAlerts();else{notice("Avisos de sugerencias desactivados.");show(8);}}}
     private void settings(){
         ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Tu espacio",28,INK,true),2,4);add(content,text("Personaliza cómo te acompaña Nexora.",14,MUTED,false),0,12);
@@ -851,12 +941,12 @@ public class MainActivity extends Activity {
         Switch voice=new Switch(this);voice.setText("Leer respuestas en voz alta");voice.setTextColor(INK);voice.setChecked(config.speak());add(c,voice,0,8);add(c,button("Guardar preferencias",()->{config.saveProfile(name.getText().toString(),voice.isChecked());notice("Preferencias guardadas.");show(4);},true),4,0);add(content,c,0,10);
         LinearLayout privacy=card();add(privacy,text("Permisos y privacidad",18,INK,true),0,6);add(privacy,text("Las tareas se guardan en el teléfono. Solo las aplicaciones que habilites pueden aportar notificaciones. Únicamente se comparte un mensaje cuando apruebas expresamente generar un borrador IA. Solo una regla temporal de texto fijo puede actuar en segundo plano. No escuchamos en segundo plano.",14,MUTED,false),0,8);
         Switch saved=new Switch(this);saved.setText("Guardar conversación cifrada");saved.setTextColor(INK);saved.setChecked(vault.enabled());saved.setOnCheckedChangeListener((b,v)->{
-            vault.enabled(v);if(v)persistConversation();else{history.clear();pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;notice("Historial local borrado.");}
+            vault.enabled(v);if(v)persistConversation();else{history.clear();pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();notice("Historial local borrado.");}
         });saved.setEnabled(!busy);add(privacy,saved,0,6);
         add(privacy,text("El historial se guarda por cuenta y no se comparte entre proveedores. En conversación IA, hasta 10 turnos completados y dentro de los límites de longitud se envían como contexto; las acciones locales, mensajes fallidos y borradores de WhatsApp no.",13,MUTED,false),0,7);
-        add(privacy,button("Borrar todos los historiales",()->{if(busy)return;new AlertDialog.Builder(this).setTitle("Borrar todo el historial").setMessage("Elimina todas las conversaciones de este teléfono, sin borrar las tareas ni cuentas.").setNegativeButton("Cancelar",null).setPositiveButton("Borrar",(d,w)->{vault.clearAll();history.clear();pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;notice("Historiales borrados.");}).show();},false),0,5);
+        add(privacy,button("Borrar todos los historiales",()->{if(busy)return;new AlertDialog.Builder(this).setTitle("Borrar todo el historial").setMessage("Elimina todas las conversaciones de este teléfono, sin borrar las tareas ni cuentas.").setNegativeButton("Cancelar",null).setPositiveButton("Borrar",(d,w)->{vault.clearAll();history.clear();pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();notice("Historiales borrados.");}).show();},false),0,5);
         add(privacy,button("Asistente digital de Android",()->{try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception e){notice("Busca Asistente digital en Ajustes.");}},false),3,0);add(content,privacy,0,10);
-        add(content,text("Nexora Assistant  •  " + (BuildConfig.DEBUG?"0.12 Preview":"0.12") + "\nChatGPT usa la autorización oficial; OpenClaw es una conexión avanzada independiente. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
+        add(content,text("Nexora Assistant  •  " + (BuildConfig.DEBUG?"0.13 Preview":"0.13") + "\nChatGPT usa la autorización oficial; OpenClaw es una conexión avanzada independiente. La invocación por nombre y el control arbitrario de pantallas todavía no están habilitados.",12,MUTED,false),5,13);
     }
         private String directManualModel(){try{JSONObject a=direct.active();return a==null?"":a.optString("manual");}catch(Exception e){return "";}}
     private String directRequestedModel(){return config.automatic()?"auto":directManualModel();}
@@ -873,7 +963,7 @@ public class MainActivity extends Activity {
         }catch(Exception e){notice("No se pudo abrir el almacén seguro de cuentas.");}
     }
     private void resetAiView(){
-        draftEpoch++;pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;chatDraft="";loadConversation();sessionVerified=false;modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;if(tts!=null)tts.stop();
+        draftEpoch++;pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();chatDraft="";loadConversation();sessionVerified=false;modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;if(tts!=null)tts.stop();
     }
     private void startLogin(JSONObject account){
         if(busy||catalogLoading)return;busy=true;final int gen=++requestGeneration;
@@ -933,7 +1023,7 @@ public class MainActivity extends Activity {
         busy=true;final int generation=++requestGeneration;worker.submit(()->{try{GatewayClient.revoke(config.origin(),config.token());runOnUiThread(()->{if(!isDestroyed()&&generation==requestGeneration)clearSession();});}
         catch(Exception e){runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;busy=false;new AlertDialog.Builder(this).setTitle("No se pudo revocar en el servidor").setMessage("Puedes borrar la sesión local, pero el acceso del servidor puede seguir vigente hasta que expire.").setNegativeButton("Cancelar",null).setPositiveButton("Borrar localmente",(x,y)->clearSession()).show();});}});
     }).show();}
-    private void clearSession(){try{vault.clear(ConversationVault.scope("openclaw",config.origin()+"|"+config.sessionStamp()));}catch(Exception ignored){}getPreferences(MODE_PRIVATE).edit().putBoolean("prefer_managed",false).apply();directMode=direct.signedIn();requestGeneration++;draftEpoch++;busy=false;sessionVerified=false;config.disconnect();modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;loadConversation();if(tts!=null)tts.stop();show(4);}
+    private void clearSession(){try{vault.clear(ConversationVault.scope("openclaw",config.origin()+"|"+config.sessionStamp()));}catch(Exception ignored){}getPreferences(MODE_PRIVATE).edit().putBoolean("prefer_managed",false).apply();directMode=direct.signedIn();requestGeneration++;draftEpoch++;busy=false;sessionVerified=false;config.disconnect();modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();loadConversation();if(tts!=null)tts.stop();show(4);}
     private void notice(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     @Override protected void onDestroy(){requestGeneration++;if(chatRequest!=null){chatRequest.cancel();chatRequest=null;}if(login!=null)login.close();worker.shutdownNow();if(tts!=null)tts.shutdown();super.onDestroy();}
 }

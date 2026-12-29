@@ -33,11 +33,17 @@ jobs:
         with:
           name: Nexora-Android-QA
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Build separate delegation instrumentation
+        run: gradle --no-daemon :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nexora-Delegation-Instrumentation-TEST-ONLY
+          path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Verify distributed package and compile separate accelerated QA APK
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview12'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview13'"
           gradle --no-daemon :app:assembleDebug -PnexoraFastFollowupQa=true
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview12qa'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview13qa'"
       - uses: actions/upload-artifact@v4
         with:
           name: Nexora-Fast-Followup-TEST-ONLY
@@ -118,6 +124,10 @@ jobs:
         with:
           name: Nexora-Android-QA
           path: smoke-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nexora-Delegation-Instrumentation-TEST-ONLY
+          path: delegation-test
       - name: Set isolated emulator directories
         run: |
           echo "ANDROID_AVD_HOME=$RUNNER_TEMP/nexora-avd" >> "$GITHUB_ENV"
@@ -160,6 +170,19 @@ jobs:
           trap 'adb uninstall com.ojunny.nexora.loginfixture >/dev/null 2>&1 || true' EXIT
           python3 scripts/smoke_login.py
           python3 scripts/smoke_conversation.py
+          test "$CI" = true && test "$GITHUB_ACTIONS" = true
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          adb shell am force-stop com.ojunny.nexora.preview13
+          adb shell pm clear com.ojunny.nexora.preview13
+          adb shell pm grant com.ojunny.nexora.preview13 android.permission.POST_NOTIFICATIONS
+          adb install delegation-test/app-debug-androidTest.apk
+          adb shell am instrument -w com.ojunny.nexora.preview13.test/com.ojunny.nexora.qa.DelegationInstrumentation | tee delegation-result.txt
+          grep -F 'PASS: synthetic plan review' delegation-result.txt
+          grep -F 'INSTRUMENTATION_CODE: -1' delegation-result.txt
+          adb exec-out run-as com.ojunny.nexora.preview13 cat files/delegation-review.png > smoke-results/delegation-review.png
+          adb exec-out run-as com.ojunny.nexora.preview13 cat files/delegation-result.png > smoke-results/delegation-result.png
+          adb shell dumpsys alarm | grep -F 'com.ojunny.nexora.TASK_REMINDER'
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -167,6 +190,7 @@ jobs:
           path: |
             smoke-results
             emulator.log
+            delegation-result.txt
           if-no-files-found: ignore
 
   proactive-followup-smoke:

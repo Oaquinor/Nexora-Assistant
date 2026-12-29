@@ -8,12 +8,13 @@ android {
         applicationId 'com.ojunny.nexora'
         minSdk 26
         targetSdk 35
-        versionCode 12
-        versionName "0.12.0"
+        testInstrumentationRunner "com.ojunny.nexora.qa.DelegationInstrumentation"
+        versionCode 13
+        versionName "0.13.0"
         buildConfigField "boolean", "FAST_FOLLOWUP_QA", fastFollowupQa.toString()
     }
     buildTypes {
-        debug { applicationIdSuffix = fastFollowupQa ? ".preview12qa" : ".preview12"; versionNameSuffix "-preview" }
+        debug { applicationIdSuffix = fastFollowupQa ? ".preview13qa" : ".preview13"; versionNameSuffix "-preview" }
         release { buildConfigField "boolean", "FAST_FOLLOWUP_QA", "false" }
     }
     compileOptions {

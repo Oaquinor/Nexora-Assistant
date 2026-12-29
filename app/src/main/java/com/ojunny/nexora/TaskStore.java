@@ -3,6 +3,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import org.json.*;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 final class TaskStore {
@@ -24,6 +25,15 @@ final class TaskStore {
         if(!prefs.edit().putString("tasks",a.toString()).commit())throw new IllegalStateException("No se pudieron guardar las tareas.");
     }
     String add(String title){String s=title.trim();if(s.isEmpty()||s.length()>200)throw new IllegalArgumentException("Escribe una tarea de hasta 200 caracteres.");ArrayList<Task>a=read();if(a.size()>=200)throw new IllegalArgumentException("Elimina algunas tareas primero.");String id=UUID.randomUUID().toString();a.add(0,new Task(id,s,false));write(a);return id;}
+    // One committed task-store write, not one write per selected action.
+    synchronized List<String> addBatch(List<String> titles){
+        if(titles==null||titles.isEmpty()||titles.size()>5)throw new IllegalArgumentException("Plan inválido.");
+        ArrayList<Task> a=read();if(a.size()+titles.size()>200)throw new IllegalArgumentException("Elimina algunas tareas primero.");
+        ArrayList<String> ids=new ArrayList<>();
+        for(String title:titles){String s=title.trim();if(s.isEmpty()||s.length()>200)throw new IllegalArgumentException("Tarea inválida.");
+            String id=UUID.randomUUID().toString();ids.add(id);a.add(0,new Task(id,s,false));}
+        write(a);return ids;
+    }
     void toggle(String id){ArrayList<Task>a=read();for(int i=0;i<a.size();i++){Task t=a.get(i);if(t.id.equals(id)){a.set(i,new Task(t.id,t.title,!t.done));break;}}write(a);}
     boolean complete(String id){ArrayList<Task>a=read();for(int i=0;i<a.size();i++){Task t=a.get(i);if(t.id.equals(id)){if(!t.done){a.set(i,new Task(t.id,t.title,true));write(a);}return true;}}return false;}
     void remove(String id){ArrayList<Task>a=read();a.removeIf(t->t.id.equals(id));write(a);}

@@ -24,7 +24,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 class Config:
-    def __init__(self, gateway, gateway_token, mobile_token, model="openclaw/default", sessions=None, catalog=None, reply_agents=None):
+    def __init__(self, gateway, gateway_token, mobile_token, model="openclaw/default", sessions=None, catalog=None, reply_agents=None, plan_agents=None):
         u = urllib.parse.urlsplit(gateway)
         if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or u.query or u.fragment or u.path not in ("", "/"):
             raise ValueError("Invalid OpenClaw gateway origin")
@@ -50,6 +50,15 @@ class Config:
                 raise ValueError("Configure only approved text-only reply agents")
             default = model if model in reply_agents else reply_agents[0]
             self.reply_catalog = Catalog(default,[self.catalog.entries[a] for a in reply_agents])
+        self.plan_catalog = None
+        if plan_agents is not None:
+            if (not isinstance(plan_agents,list) or not 1 <= len(plan_agents) <= 12
+                or any(not isinstance(a,str) or a not in self.catalog.entries for a in plan_agents)
+                or len(set(plan_agents)) != len(plan_agents)):
+                    raise ValueError("Configure only approved text-only planning agents")
+            default = model if model in plan_agents else plan_agents[0]
+            self.plan_catalog = Catalog(default,[self.catalog.entries[a] for a in plan_agents])
+
 
 def normalize(payload, model):
     if not isinstance(payload, dict) or payload.get("stream", False) is not False:
@@ -152,11 +161,14 @@ def create_server(config, address=("127.0.0.1", 8788)):
                     return self.send_json(403,{"error":"not a managed session"})
                 config.sessions.revoke(token)
                 return self.send_json(200,{"revoked":True})
-            if self.path not in ("/v1/chat/completions", "/v1/replies/draft"):
+            if self.path not in ("/v1/chat/completions", "/v1/replies/draft", "/v1/plans/propose"):
                 return self.send_json(404, {"error":"not found"})
             if not self.authorized():
                 return self.send_json(401, {"error":"unauthorized"})
             draft = self.path == "/v1/replies/draft"
+            planning = self.path == "/v1/plans/propose"
+            if planning and config.plan_catalog is None:
+                return self.send_json(403, {"error":"delegation planning not enabled"})
             if draft and config.reply_catalog is None:
                 return self.send_json(403, {"error":"reply drafting not enabled"})
             if not limiter.take():
@@ -181,6 +193,23 @@ def create_server(config, address=("127.0.0.1", 8788)):
                         except ValueError:
                             return self.send_json(403, {"error":"agent not enabled for reply drafting"})
                         payload = gateway_draft_request(clean, selected)
+                    elif planning:
+                        payload=normalize(raw,raw["model"])
+                        if len(payload["messages"]) != 1 or payload["messages"][0]["role"] != "user":
+                            raise ValueError("planning takes one explicit request")
+                        try:
+                            request_data=json.loads(payload["messages"][0]["content"].rsplit("\n",1)[-1])
+                            if (not isinstance(request_data,dict) or set(request_data)!={"protocol","local_time","time_zone","request"}
+                                or request_data["protocol"]!="NEXORA_PLAN_V1"
+                                or not isinstance(request_data["request"],str) or not 1<=len(request_data["request"].strip())<=4000):
+                                raise ValueError("invalid explicit request")
+                            selected=config.plan_catalog.route(raw["model"],[{"role":"user","content":request_data["request"]}])
+                        except ValueError:
+                            return self.send_json(403, {"error":"agent not enabled for delegation planning"})
+                        payload["model"]=selected["id"]
+                        payload["tool_choice"]="none"
+                        payload["max_completion_tokens"]=1500
+                        payload["messages"].insert(0,{"role":"system","content":"Text-only planner. Never execute or call tools. Return the requested bounded JSON proposal for user review, without side effects."})
                     else:
                         payload=normalize(raw,raw["model"])
                         selected=config.catalog.route(raw["model"],payload["messages"])
@@ -201,6 +230,20 @@ def create_server(config, address=("127.0.0.1", 8788)):
                             result = parse_draft_response(upstream)
                             result["selected"] = selected
                             return self.send_json(200, result)
+                        if planning:
+                            choices=upstream["choices"]
+                            if not isinstance(choices,list) or len(choices)!=1:
+                                raise ValueError("invalid plan choices")
+                            choice=choices[0]
+                            message=choice["message"]
+                            if message.get("tool_calls") or message.get("function_call") or choice.get("finish_reason") not in (None,"stop"):
+                                raise ValueError("plan attempted tools or incomplete")
+                            content=message["content"]
+                            if not isinstance(content,str) or len(content)>8192:
+                                raise ValueError("invalid plan size")
+                            obj=json.loads(content)
+                            if not isinstance(obj,dict) or obj.get("kind") not in ("tasks","android","question"):
+                                raise ValueError("invalid plan")
                         content = upstream["choices"][0]["message"]["content"]
                         if not isinstance(content, str) or not content.strip():
                             raise ValueError("empty response")
@@ -221,7 +264,8 @@ if __name__ == "__main__":
     cfg = Config(os.environ.get("OPENCLAW_ORIGIN", "http://127.0.0.1:18789"), os.environ["OPENCLAW_GATEWAY_TOKEN"],
                  os.environ.get("NEXORA_MOBILE_TOKEN",""), os.environ.get("NEXORA_AGENT", "openclaw/default"), sessions,
                  json.loads(os.environ["NEXORA_MODEL_CATALOG"]) if os.environ.get("NEXORA_MODEL_CATALOG") else None,
-                 json.loads(os.environ["NEXORA_REPLY_AGENTS"]) if os.environ.get("NEXORA_REPLY_AGENTS") else None)
+                 json.loads(os.environ["NEXORA_REPLY_AGENTS"]) if os.environ.get("NEXORA_REPLY_AGENTS") else None,
+                 json.loads(os.environ["NEXORA_PLAN_AGENTS"]) if os.environ.get("NEXORA_PLAN_AGENTS") else None)
     port = int(os.environ.get("NEXORA_PORT", "8788"))
     print(f"Nexora Bridge listening on loopback:{port}; agent {cfg.model}. Put it behind trusted HTTPS.")
     create_server(cfg, ("127.0.0.1", port)).serve_forever()

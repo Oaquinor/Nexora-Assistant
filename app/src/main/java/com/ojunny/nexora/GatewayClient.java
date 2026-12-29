@@ -51,8 +51,14 @@ final class GatewayClient {
     }
     static final class ChatResult {final String text,selected;ChatResult(String t,String s){text=t;selected=s;}}
     static ChatResult chat(String origin,String token,String model,JSONArray messages,ConversationRequest control)throws Exception{
+        return chatPath(origin,token,model,messages,control,false);
+    }
+    static ChatResult plan(String origin,String token,String model,JSONArray messages,ConversationRequest control)throws Exception{
+        return chatPath(origin,token,model,messages,control,true);
+    }
+    private static ChatResult chatPath(String origin,String token,String model,JSONArray messages,ConversationRequest control,boolean planning)throws Exception{
         URI base=Endpoint.parse(origin);
-        HttpURLConnection c=(HttpURLConnection)base.resolve("/v1/chat/completions").toURL().openConnection();
+        HttpURLConnection c=(HttpURLConnection)base.resolve(planning?"/v1/plans/propose":"/v1/chat/completions").toURL().openConnection();
         try{
             control.attach(c);c.setInstanceFollowRedirects(false);
             c.setRequestMethod("POST"); c.setDoOutput(true);
@@ -63,6 +69,7 @@ final class GatewayClient {
             JSONObject payload=new JSONObject().put("model",Endpoint.model(model)).put("messages",messages).put("stream",false);
             control.check();try(OutputStream out=c.getOutputStream()){out.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
             int status=c.getResponseCode();
+            if(planning&&status==403)throw new IOException("Tu operador aún no habilitó un agente de planificación sin herramientas.");
             if(status==401||status==403)throw new IOException("Tu sesión ha expirado. Vuelve a vincular tu cuenta.");
             if(status==429)throw new IOException("El servicio alcanzó su límite de uso. Inténtalo más tarde.");
             if(status<200||status>=300)throw new IOException("El servidor respondió HTTP "+status+". Inténtalo de nuevo más tarde.");

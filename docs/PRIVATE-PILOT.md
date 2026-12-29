@@ -37,3 +37,6 @@ Prueba de aceptación con personas y dispositivos reales, solamente después de 
 5. Validar contenido y estilo del modelo real (no inventa compromisos, se abstiene de decisiones desconocidas). No confundir éxito HTTP con calidad lingüística ni entrega WhatsApp.
 
 El modo dinámico automático sin aprobación humana no forma parte de esta versión. Las reglas locales por plantilla existentes son independientes y sólo aplican dentro de su ámbito previamente autorizado.
+
+### Planificación de encargos desde el teléfono
+Configura `NEXORA_PLAN_AGENTS` como JSON con los identificadores del catálogo que hayas verificado como **sólo texto** en la instancia aislada. La ruta `POST /v1/plans/propose` requiere la sesión móvil válida, acepta únicamente un encargo explícito, selecciona sólo entre esos agentes y pide `tool_choice: none`. No habilita ejecución de herramientas del Gateway. No expongas la instancia general ni reenvíes sesiones OpenAI. Si el agente no está autorizado, Nexora no realiza un fallback.

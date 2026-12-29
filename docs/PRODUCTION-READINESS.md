@@ -57,3 +57,8 @@ El futuro plano de control administrado deberá separar autenticación/provisió
 - Identidad comercial, dominio, backend operado, claves y firma de distribución únicamente cuando se tenga la ruta autorizada; definir condiciones comerciales de proveedores sin inventar integración.
 
 Cada entrega debe distinguir código implementado, prueba automatizada, prueba física, conexión de proveedor y lanzamiento autorizado. Este documento no reemplaza ninguno de esos pasos.
+
+## Delegación de encargos (candidato 0.13)
+El motor de propuestas consume una sola solicitud explícita de texto, valida que el resultado corresponda a una familia de acciones acotada y solicita confirmación en Nexora. No se utiliza texto libre como código ni instrucciones de interfaz. Rechaza tipos no permitidos, información adicional inesperada, fechas inválidas, duplicados dentro del lote y propuestas con más de cinco tareas. Ante una interrupción no repite el plan. Si no todos los avisos se programan, muestra los que quedaron sin aviso y conserva las tareas ya guardadas.
+
+El SDK de Android no acredita el envío de mensajes ni el guardado de eventos por otros clientes; esas acciones son borradores o entregas a la interfaz del dispositivo. Para uso comercial, este motor todavía requiere un entorno de producción con identidad autorizada y pruebas físicas. El piloto OpenClaw separado permite configurar agentes text-only mediante `NEXORA_PLAN_AGENTS` y rechaza solicitudes de planificación si el operador no configuró la lista. Las herramientas deben quedar denegadas en la instancia, no sólo en el prompt.
