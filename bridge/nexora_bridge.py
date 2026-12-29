@@ -242,7 +242,7 @@ def create_server(config, address=("127.0.0.1", 8788)):
                             if not isinstance(content,str) or len(content)>8192:
                                 raise ValueError("invalid plan size")
                             obj=json.loads(content)
-                            if not isinstance(obj,dict) or obj.get("kind") not in ("tasks","android","question"):
+                            if not isinstance(obj,dict) or obj.get("kind") not in ("tasks","android","question","calendar_event"):
                                 raise ValueError("invalid plan")
                         content = upstream["choices"][0]["message"]["content"]
                         if not isinstance(content, str) or not content.strip():

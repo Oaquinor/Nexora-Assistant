@@ -11,6 +11,8 @@ on:
       - '.github/workflows/release-readiness.yml'
       - 'scripts/release_guard.py'
       - 'scripts/test_release_guard.py'
+      - 'scripts/sign_owner_release.py'
+      - 'scripts/test_sign_owner_release.py'
       - 'build.gradle'
       - 'settings.gradle'
       - 'gradle.properties'
@@ -39,7 +41,7 @@ jobs:
           gradle-version: '8.9'
       - name: Test release boundary and build unsigned packages
         run: |
-          python3 -m unittest discover -s scripts -p test_release_guard.py -v
+          python3 -m unittest discover -s scripts -p 'test_*release*.py' -v
           gradle --no-daemon :app:lintRelease :app:assembleRelease :app:bundleRelease
           test -f app/build/outputs/apk/release/app-release-unsigned.apk
           test -f app/build/outputs/bundle/release/app-release.aab

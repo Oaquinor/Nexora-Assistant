@@ -23,6 +23,13 @@ public class DelegationPlanTest {
     @Test public void rejectsUnsafeOrAmbiguousPlans(){
         for(String s:new String[]{"{}","{}{}","[]","```json {} ```","{\"kind\":\"tasks\",\"items\":[]}","{\"kind\":\"tasks\",\"items\":[{\"title\":\"x\"}]}","{\"kind\":\"tasks\",\"items\":[{\"title\":\"x\",\"at\":\"2026-12-30T08:00:00+01:00\"}]}","{\"kind\":\"tasks\",\"items\":[{\"title\":\"x\",\"at\":\"2026-12-29T10:00:00-04:00\"}]}","{\"kind\":\"tasks\",\"items\":[{\"title\":\"x\",\"at\":\"2028-12-30T08:00:00-04:00\"}]}","{\"kind\":\"tasks\",\"items\":[{\"title\":\"x\",\"at\":null},{\"title\":\"X\",\"at\":null}]}","{\"kind\":\"question\",\"question\":\"x\",\"execute\":true}"})reject(s);
     }
+    @Test public void eventIsTimedAndRevalidatesBeforeNativeEditor()throws Exception{
+        DelegationPlan p=parse("{\"kind\":\"calendar_event\",\"title\":\"Reunión QA\",\"start\":\"2026-12-30T08:00:00-04:00\",\"end\":\"2026-12-30T09:00:00-04:00\"}");
+        assertEquals("Reunión QA",p.calendarEvent.title());assertEquals(3600000L,p.calendarEvent.end()-p.calendarEvent.start());
+        assertTrue(p.current(now.toInstant().toEpochMilli()));assertFalse(p.current(p.calendarEvent.start()));
+        reject("{\"kind\":\"calendar_event\",\"title\":\"x\",\"start\":\"2026-12-30T09:00:00-04:00\",\"end\":\"2026-12-30T08:00:00-04:00\"}");
+        reject("{\"kind\":\"calendar_event\",\"title\":\"x\",\"start\":\"2026-12-30T09:00:00-04:00\",\"end\":\"2026-12-30T10:00:00-04:00\",\"invite\":\"x@example.com\"}");
+    }
     @Test public void onlyExplicitRequestSentNoHistory()throws Exception{
         JSONArray payload=DelegationPlan.request("Organiza tres pendientes",now);
         assertEquals(1,payload.length());assertEquals("user",payload.getJSONObject(0).getString("role"));

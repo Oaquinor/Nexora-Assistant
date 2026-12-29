@@ -32,6 +32,11 @@ public class MainActivity extends Activity {
     private Conversation history=new Conversation();private ConversationVault vault;private String chatScope="",partialText="";private TextView streamingText;
     private ConversationRequest chatRequest;private LocalCommand pendingCommand;private SpanishClarification.Draft pendingChatReminder,reminderClarification;
     private boolean awaitingChatPermission,historyWarning,delegationMode;
+    private List<DeviceCalendar.Calendar> deviceCalendars=List.of();
+    private DeviceCalendar.Calendar selectedCalendar;private DeviceCalendar.Agenda localAgenda;
+    private boolean calendarLoading,calendarToday;private String calendarStatus="";private int calendarEpoch;
+    private void clearCalendar(){calendarEpoch++;calendarLoading=false;deviceCalendars=List.of();selectedCalendar=null;localAgenda=null;calendarStatus="";}
+
     private DelegationPlan pendingDelegation;private String delegationClarification="";private Button delegationToggle;
     private void clearDelegation(){pendingDelegation=null;delegationClarification="";delegationMode=false;}
     private boolean chatRunning(){return chatRequest!=null;}
@@ -43,8 +48,8 @@ public class MainActivity extends Activity {
         show(ReminderManager.OPEN.equals(getIntent().getAction())?2:ProactiveAlertManager.OPEN.equals(getIntent().getAction())?8:"com.ojunny.nexora.OPEN_ROUTINES".equals(getIntent().getAction())?7:0);
         if(Intent.ACTION_ASSIST.equals(getIntent().getAction()))root.post(this::listen);
     }
-    @Override protected void onResume(){super.onResume();if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();proactive.setAlerts(false);}if(root!=null&&(screen==2||screen==7||screen==8)){if(screen==2||screen==8)reminders.restore();show(screen);}else if(root!=null&&(screen==1||screen==3||screen==4||screen==5)){if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();}else if(automations.inboxEnabled())NotificationInboxService.refreshActive();show(screen);}}
-    @Override protected void onStop(){draftEpoch++;if(routineRun!=null&&routineRun.active()){routineRun.stop();runResult="Rutina detenida al dejar Nexora en segundo plano.";}super.onStop();}
+    @Override protected void onResume(){super.onResume();if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();proactive.setAlerts(false);}if(screen==9&&root!=null){if(!DeviceCalendar.allowed(this))clearCalendar();show(9);}else if(root!=null&&(screen==2||screen==7||screen==8)){if(screen==2||screen==8)reminders.restore();show(screen);}else if(root!=null&&(screen==1||screen==3||screen==4||screen==5)){if(automations.inboxEnabled()&&!notificationAccess()){automations.setInboxEnabled(false);NotificationInboxService.clear();}else if(automations.inboxEnabled())NotificationInboxService.refreshActive();show(screen);}}
+    @Override protected void onStop(){draftEpoch++;if(screen==9)clearCalendar();if(routineRun!=null&&routineRun.active()){routineRun.stop();runResult="Rutina detenida al dejar Nexora en segundo plano.";}super.onStop();}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(ProactiveAlertManager.OPEN.equals(intent.getAction())){show(8);return;}if("com.ojunny.nexora.OPEN_ROUTINES".equals(intent.getAction())){show(7);return;}if(ReminderManager.OPEN.equals(intent.getAction())){show(2);return;}if(Intent.ACTION_ASSIST.equals(intent.getAction())){show(0);root.post(this::listen);}}
     @Override public void onConfigurationChanged(Configuration next){super.onConfigurationChanged(next);if(root!=null)show(screen);}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -87,6 +92,7 @@ public class MainActivity extends Activity {
         boolean restoreFocus=screen==0&&target==0&&input!=null&&input.hasFocus();
         if(screen==0&&input!=null)chatDraft=input.getText().toString();input=null;conversationReset=null;conversationFooter=null;
         if(screen==5&&target!=5)draftEpoch++;
+        if(screen==9&&target!=9){clearCalendar();calendarToday=false;}
         if(screen==0&&target!=0&&delegationMode&&chatRunning()){cancelChat();clearDelegation();}
         if(screen==0&&target!=0&&(pendingCommand!=null||pendingChatReminder!=null||reminderClarification!=null||pendingDelegation!=null||!delegationClarification.isEmpty())){pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();history.settle("cancelled","Acción cancelada al salir de la conversación. No se ejecutó.");persistConversation();}
         if(screen==0&&target!=0)clearDelegation();
@@ -100,11 +106,11 @@ public class MainActivity extends Activity {
         ImageButton profile=iconButton("profile","Abrir perfil",()->show(4),false);header.addView(profile,new LinearLayout.LayoutParams(dp(48),dp(48)));
         add(shell,header,0,10);View divider=new View(this);divider.setBackgroundColor(0xff273940);shell.addView(divider,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1))));
         body=column();body.setPadding(0,dp(8),0,0);shell.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        if(target==0)chat();else if(target==1)actions();else if(target==2)taskPage();else if(target==3)connections();else if(target==4)settings();else if(target==6)modelPanel();else if(target==7)routinePage();else if(target==8)proactivePage();else inbox();
+        if(target==0)chat();else if(target==1)actions();else if(target==2)taskPage();else if(target==3)connections();else if(target==4)settings();else if(target==6)modelPanel();else if(target==7)routinePage();else if(target==8)proactivePage();else if(target==9)calendarPage();else inbox();
         LinearLayout nav=row();nav.setBackground(outline(0xff142229,24,0xff2a3e46));nav.setPadding(dp(3),dp(3),dp(3),dp(3));
         String[] tabs={"Inicio","Flujos","Mi día","Conexiones"},glyphs={"home","flows","day","connections"};
         for(int k=0;k<4;k++){
-            final int n=k;boolean selected=k==target||(k==1&&(target==5||target==7))||(k==3&&(target==4||target==6))||(k==2&&target==8);
+            final int n=k;boolean selected=k==target||(k==1&&(target==5||target==7))||(k==3&&(target==4||target==6))||(k==2&&(target==8||target==9));
             LinearLayout tab=column();tab.setGravity(Gravity.CENTER);tab.setMinimumHeight(dp(52));tab.setPadding(0,dp(3),0,dp(3));tab.setBackground(ripple(0x00000000,18,0));
             FrameLayout pill=new FrameLayout(this);if(selected)pill.setBackground(round(0xff29483f,16));
             ImageView icon=new ImageView(this);icon.setImageDrawable(new NexoraGlyph(glyphs[k],selected?TEAL:MUTED));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -268,6 +274,9 @@ public class MainActivity extends Activity {
             }else append("status","¿Quieres configurar una respuesta temporal durante tu reunión? Escribe «modo reunión». No activé ni envié nada.");
             return;
         }
+        if(s.toLowerCase(Locale.ROOT).matches("(?iu)^(?:mu[eé]strame|consulta|mira|revisa) (?:mi |la )?agenda(?: de hoy)?[.?]?$")||s.matches("(?iu)^¿?qu[eé] tengo (?:hoy|en (?:mi|la) agenda)\\??$")){
+            hideComposerKeyboard();append("local",s);append("result","Abriendo la agenda del dispositivo. Selecciona el calendario que quieres consultar; no envío sus datos a IA.");calendarToday=s.toLowerCase(Locale.ROOT).contains("hoy");show(9);return;
+        }
         LocalCommand cmd=LocalCommand.parse(s);
         if(cmd!=null){hideComposerKeyboard();append("local",s);if(cmd.type().equals("meeting")){append("result","Abriendo Mensajería. Selecciona una conversación y revisa la respuesta antes de activar Modo reunión.");show(5);return;}
             pendingCommand=cmd;append("action",commandLabel(cmd)+(cmd.arg().isEmpty()?"":" · "+cmd.arg())+". Acción de Android; no se enviará nada automáticamente.");append("pending","Esperando confirmación");return;}
@@ -332,7 +341,12 @@ public class MainActivity extends Activity {
     private void presentDelegation(DelegationPlan proposal,String requestText){
         if(proposal.question!=null){delegationClarification=requestText;finishTurn("status",proposal.question);append("pending","Esperando datos del encargo");return;}
                     if(proposal.command!=null){pendingCommand=proposal.command;finishTurn("action",commandLabel(proposal.command)+(proposal.command.arg().isEmpty()?"":" · "+proposal.command.arg())+". Revisa esta propuesta. No se ejecutó nada.");append("pending","Esperando confirmación");return;}
-                    pendingDelegation=proposal;StringBuilder review=new StringBuilder("Propuesta de IA. Revisa antes de confirmar; no se ha creado nada.\n");
+pendingDelegation=proposal;
+        if(proposal.calendarEvent!=null){DelegationPlan.CalendarEvent event=proposal.calendarEvent;
+            finishTurn("action","Preparar evento: "+event.title()+"\nDesde "+java.text.DateFormat.getDateTimeInstance().format(new Date(event.start()))+"\nHasta "+java.text.DateFormat.getDateTimeInstance().format(new Date(event.end()))+"\nSe abrirá el editor de calendario para que elijas dónde guardar. No se enviarán invitaciones ni se guardará automáticamente.");
+            append("pending","Esperando confirmación del evento");return;
+        }
+        StringBuilder review=new StringBuilder("Propuesta de IA. Revisa antes de confirmar; no se ha creado nada.\n");
                     for(DelegationPlan.Item item:proposal.items){
                         review.append("• ").append(item.title());
                         if(item.due()!=0)review.append(" · ").append(java.text.DateFormat.getDateTimeInstance().format(new Date(item.due())));
@@ -343,7 +357,12 @@ public class MainActivity extends Activity {
     }
     private void approveDelegation(){
         DelegationPlan plan=pendingDelegation;if(plan==null||awaitingChatPermission)return;
-        if(!plan.current(System.currentTimeMillis())){pendingDelegation=null;finishTurn("error","Una hora del plan ya venció. No se creó ninguna tarea; solicita una nueva propuesta.");return;}
+        if(!plan.current(System.currentTimeMillis())){pendingDelegation=null;finishTurn("error","Una hora del plan ya venció. No se ejecutó ninguna acción; solicita una nueva propuesta.");return;}
+        if(plan.calendarEvent!=null){
+            pendingDelegation=null;try{DelegationPlan.CalendarEvent event=plan.calendarEvent;startActivity(DeviceCalendar.eventEditor(event.title(),event.start(),event.end()));finishTurn("result","Editor de calendario abierto con título y horario. Guarda el evento allí; Nexora no puede confirmar que lo guardaste.");}
+            catch(RuntimeException e){finishTurn("error","Android no encontró un editor de calendario compatible. No se guardó ningún evento.");}
+            return;
+        }
         if(plan.reminders()&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
             awaitingChatPermission=true;renderChat();requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},125);return;
         }
@@ -528,11 +547,70 @@ public class MainActivity extends Activity {
         LinearLayout summary=card();LinearLayout overview=row();LinearLayout metric=column();add(metric,text("TU PROGRESO",10,TEAL,true),0,3);add(metric,text(done+" de "+list.size()+" tareas",23,INK,true),0,0);overview.addView(metric,new LinearLayout.LayoutParams(0,-2,1));
         TextView count=text(list.size()-done+" pendientes",12,MUTED,true);count.setGravity(Gravity.CENTER);count.setPadding(dp(8),dp(6),dp(8),dp(6));count.setBackground(round(0xff263b3c,14));overview.addView(count,new LinearLayout.LayoutParams(-2,-2));add(summary,overview,0,6);
         ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(Math.max(1,list.size()));bar.setProgress(done);bar.setProgressTintList(ColorStateList.valueOf(TEAL));bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xff3b5057));add(summary,bar,2,3);add(summary,text("Guardado en este dispositivo · funciona sin internet",11,MUTED,false),3,0);add(content,summary,0,8);
+        LinearLayout agendaCard=card();add(agendaCard,text("AGENDA DEL DISPOSITIVO",11,TEAL,true),0,5);
+        add(agendaCard,text("Consulta tus eventos de los próximos siete días sin compartirlos con IA.",13,MUTED,false),0,6);
+        add(agendaCard,button("Consultar mi agenda",()->show(9),false),0,0);add(content,agendaCard,0,8);
         Button assistant=button("Asistente proactivo",()->show(8),false),create=button("＋  Nueva tarea",this::newTask,true);
         if(windowWidth()>=350&&fontScale()<=1.2f){LinearLayout pair=row();pair.setGravity(Gravity.TOP);LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-2,1);left.rightMargin=dp(5);pair.addView(assistant,left);LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-2,1);right.leftMargin=dp(5);pair.addView(create,right);add(content,pair,0,11);}
         else{add(content,assistant,0,5);add(content,create,0,10);}
         if(list.isEmpty())add(content,text("Todavía no hay tareas. Añade lo primero que quieres hacer hoy.",15,MUTED,false),6,10);
         for(TaskStore.Task t:list){LinearLayout c=card();CheckBox check=new CheckBox(this);check.setText(t.title);check.setTextSize(16);check.setTypeface(typeface(500));check.setMinimumHeight(dp(48));check.setButtonTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{TEAL,MUTED}));check.setTextColor(t.done?MUTED:INK);check.setChecked(t.done);check.setOnCheckedChangeListener((b,v)->{if(v){if(tasks.complete(t.id))reminders.completeFromUi(t.id);}else tasks.toggle(t.id);show(2);});add(c,check,0,4);LinearLayout r=row();Button calendar=button("Agendar",()->confirm(new LocalCommand("event",t.title)),false);Button del=button("Eliminar",()->new AlertDialog.Builder(this).setTitle("Eliminar tarea").setMessage(t.title).setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",(d,w)->{reminders.cancel(t.id);proactive.forget(t.id);tasks.remove(t.id);show(2);}).show(),false);r.addView(calendar,new LinearLayout.LayoutParams(0,-2,1));r.addView(del,new LinearLayout.LayoutParams(0,-2,1));add(c,r,0,0);String reminderLabel=reminders.label(t.id);if(!reminderLabel.isEmpty())add(c,text(reminderLabel,13,MUTED,false),5,2);if(!t.done){add(c,button(reminders.at(t.id)>0?"Cambiar recordatorio":"Programar recordatorio",()->reminderDialog(t),false),4,0);if(reminders.at(t.id)>0)add(c,button("Cancelar recordatorio",()->{reminders.cancelReminder(t.id);proactive.defer(t.id);show(2);},false),2,0);add(c,button("Configurar seguimiento",()->followUpDialog(t),false),3,0);}if(!reminders.historyLabel(t.id).isEmpty())add(c,button("Ver actividad de avisos",()->new AlertDialog.Builder(this).setTitle("Actividad local de avisos").setMessage(reminders.historyLabel(t.id)+"\n\nEmitido a Android no significa que se haya leído. Se guardan los últimos ocho eventos.").setPositiveButton("Cerrar",null).show(),false),3,0);add(content,c,0,8);}
+    }
+    private void calendarPage(){
+        ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
+        add(content,text("Tu agenda",28,INK,true),2,4);add(content,text((calendarToday?"Resto de hoy":"Próximos siete días")+" · solo en este dispositivo",14,MUTED,false),0,10);
+        if(!DeviceCalendar.allowed(this)){clearCalendar();
+            LinearLayout c=card();add(c,text("Conecta tu calendario",19,INK,true),0,5);
+            add(c,text("Android concede acceso de lectura. Nexora mostrará únicamente el calendario visible que elijas. No guarda los eventos ni comparte sus detalles con tu modelo de IA.",14,MUTED,false),0,8);
+            add(c,button("Permitir lectura del calendario",()->requestPermissions(new String[]{android.Manifest.permission.READ_CALENDAR},126),true),0,5);
+            add(content,c,0,8);
+        }else{
+            add(content,text(calendarLoading?"Consultando Android…":calendarStatus.isEmpty()?"Selecciona un calendario para consultar sus eventos.":calendarStatus,14,MUTED,false),0,8);
+            Button range=button(calendarToday?"Ver próximos siete días":"Ver solo hoy",()->{calendarToday=!calendarToday;if(selectedCalendar!=null)loadAgenda(selectedCalendar);else show(9);},false);range.setEnabled(!calendarLoading);add(content,range,0,4);
+            Button load=button("Consultar calendarios",this::loadDeviceCalendars,false);load.setEnabled(!calendarLoading);add(content,load,0,5);
+            if(!deviceCalendars.isEmpty()&&selectedCalendar==null){
+                for(DeviceCalendar.Calendar cal:deviceCalendars){LinearLayout c=card();add(c,text(cal.name(),16,INK,true),0,4);if(!cal.account().isEmpty())add(c,text(cal.account(),12,MUTED,false),0,5);
+                    add(c,button("Ver agenda de "+cal.name(),()->loadAgenda(cal),true),0,0);add(content,c,0,7);}
+            }
+            if(selectedCalendar!=null){
+                add(content,text(selectedCalendar.name(),19,INK,true),8,4);
+                add(content,button("Cambiar calendario",this::loadDeviceCalendars,false),0,4);
+                Button refresh=button("Actualizar eventos",()->loadAgenda(selectedCalendar),false);refresh.setEnabled(!calendarLoading);add(content,refresh,0,6);
+                if(localAgenda!=null){
+                    if(localAgenda.events().isEmpty())add(content,text("No hay eventos próximos en este calendario para el período elegido.",14,MUTED,false),5,5);
+                    for(DeviceCalendar.Event e:localAgenda.events()){
+                        LinearLayout c=card();add(c,text(e.title(),16,INK,true),0,4);
+                        String timing=e.allDay()?java.time.Instant.ofEpochMilli(e.start()).atZone(java.time.ZoneOffset.UTC).toLocalDate()+" · Todo el día hasta "+java.time.Instant.ofEpochMilli(Math.max(e.start(),e.end()-1)).atZone(java.time.ZoneOffset.UTC).toLocalDate():java.text.DateFormat.getDateTimeInstance().format(new Date(e.start()))+" – "+java.text.DateFormat.getDateTimeInstance().format(new Date(e.end()));
+                        add(c,text(timing,13,MUTED,false),0,5);
+                        add(c,button("Abrir en calendario",()->{if(!DeviceCalendar.allowed(this)){clearCalendar();show(9);return;}try{startActivity(DeviceCalendar.viewEvent(e));}catch(RuntimeException ex){notice("No hay un calendario compatible para abrir este evento.");}},false),0,0);add(content,c,0,6);
+                    }
+                    if(localAgenda.truncated())add(content,text("Mostrando los primeros 100 eventos. Abre tu calendario para consultar el resto.",13,MUTED,false),0,5);
+                }
+            }
+            add(content,button("Revocar acceso en Android",()->{clearCalendar();startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));},false),7,0);
+        }
+        add(content,button("Volver a Mi día",()->show(2),false),7,0);
+    }
+    private void loadDeviceCalendars(){
+        if(screen!=9||calendarLoading||!DeviceCalendar.allowed(this))return;clearCalendar();calendarLoading=true;int gen=++calendarEpoch;show(9);
+        worker.submit(()->{
+            List<DeviceCalendar.Calendar> result;String error="";
+            try{result=DeviceCalendar.calendars(this);}catch(RuntimeException e){result=List.of();error="Android no permitió consultar los calendarios.";}
+            List<DeviceCalendar.Calendar> found=result;String failure=error;
+            runOnUiThread(()->{if(screen!=9||gen!=calendarEpoch||isDestroyed())return;calendarLoading=false;if(!DeviceCalendar.allowed(this)){clearCalendar();show(9);return;}
+                deviceCalendars=found;calendarStatus=!failure.isEmpty()?failure:found.isEmpty()?"No hay calendarios visibles configurados en Android.":"Elige qué calendario quieres consultar.";show(9);});
+        });
+    }
+    private void loadAgenda(DeviceCalendar.Calendar cal){
+        if(screen!=9||calendarLoading||cal==null||!DeviceCalendar.allowed(this))return;
+        selectedCalendar=cal;localAgenda=null;calendarLoading=true;calendarStatus="";int gen=++calendarEpoch;final boolean today=calendarToday;show(9);
+        worker.submit(()->{
+            DeviceCalendar.Agenda result;String error="";
+            try{result=DeviceCalendar.upcoming(this,cal,java.time.ZonedDateTime.now(),today);}catch(RuntimeException e){result=null;error="No se pudo consultar el calendario. Comprueba su acceso y selección.";}
+            DeviceCalendar.Agenda found=result;String failure=error;
+            runOnUiThread(()->{if(screen!=9||gen!=calendarEpoch||isDestroyed())return;calendarLoading=false;if(!DeviceCalendar.allowed(this)){clearCalendar();show(9);return;}
+                localAgenda=found;calendarStatus=failure;show(9);});
+        });
     }
     private void proactivePage(){
         ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
@@ -703,6 +781,7 @@ public class MainActivity extends Activity {
         connectionCard(content,"WA","WhatsApp / Business",waReady?"Avisos permitidos":access?serviceReady?"No autorizado":"Esperando Android":"Acceso pendiente","Respuesta manual y regla automática si Android publica una acción compatible.",()->show(5),waReady);
         connectionCard(content,"✉","Gmail, Mensajes, Telegram y Signal",othersReady?"Avisos permitidos":access?serviceReady?"No autorizado":"Esperando Android":"Acceso pendiente","Lee solo las notificaciones que Android muestra; no el historial ni el buzón completo.",()->show(5),othersReady);
         add(content,text("DISPOSITIVO",11,TEAL,true),6,6);
+        connectionCard(content,"▦","Agenda del dispositivo",DeviceCalendar.allowed(this)?"Permiso de lectura concedido":"Acceso pendiente","Consulta local de calendarios visibles y eventos. Nexora no sincroniza ni envía los datos de tu agenda a IA.",()->show(9),DeviceCalendar.allowed(this));
         connectionCard(content,"⚙","Android", "Acciones locales","Control de volumen y linterna, ajustes y calendario. Algunos permisos dependen de tu dispositivo.",()->show(1),true);
         connectionCard(content,"◉","Asistente digital","Configurable en Android","Invoca Nexora como asistente del sistema si Android lo admite. No escucha de forma permanente.",()->{try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception e){notice("Busca Asistente digital en Ajustes.");}},false);
         LinearLayout controls=card();add(controls,text("Tus datos, tus permisos",18,INK,true),0,6);
@@ -926,7 +1005,7 @@ public class MainActivity extends Activity {
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){pendingTorch=enable;pendingTorchChat=inChat;if(inChat)notice("Android solicita permiso de cámara para la linterna.");requestPermissions(new String[]{android.Manifest.permission.CAMERA},121);return;}
         try{android.hardware.camera2.CameraManager cm=(android.hardware.camera2.CameraManager)getSystemService(CAMERA_SERVICE);for(String id:cm.getCameraIdList()){android.hardware.camera2.CameraCharacteristics c=cm.getCameraCharacteristics(id);if(Boolean.TRUE.equals(c.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE))){cm.setTorchMode(id,enable);actionOutcome(inChat,true,enable?"Linterna encendida":"Linterna apagada");return;}}actionOutcome(inChat,false,"Este dispositivo no tiene flash disponible.");}catch(Exception e){actionOutcome(inChat,false,"No se pudo controlar la linterna.");}
     }
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==121){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)torch(pendingTorch,pendingTorchChat);else if(pendingTorchChat)finishTurn("error","Permiso de cámara denegado; no se cambió la linterna.");pendingTorchChat=false;}if(request==122){String id=pendingReminderId;long when=pendingReminderAt;int interval=pendingFollowInterval,repeats=pendingFollowRepeats;pendingReminderId=null;pendingReminderAt=0;pendingFollowInterval=0;pendingFollowRepeats=0;if(id!=null&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)scheduleReminder(id,when,interval,repeats);else notice("No se programó el aviso: permiso de notificaciones no concedido.");}if(request==124){if(screen==0&&pendingChatReminder!=null&&awaitingChatPermission){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)createChatReminder();else{pendingChatReminder=null;awaitingChatPermission=false;finishTurn("error","Permiso de notificaciones denegado. No se creó el recordatorio.");}}}if(request==125){if(screen==0&&pendingDelegation!=null&&awaitingChatPermission){awaitingChatPermission=false;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)applyDelegation();else{pendingDelegation=null;finishTurn("error","Permiso denegado. No se creó ninguna tarea del plan.");}}}if(request==123&&pendingAlertOptIn){pendingAlertOptIn=false;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)enableSuggestionAlerts();else{notice("Avisos de sugerencias desactivados.");show(8);}}}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==121){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)torch(pendingTorch,pendingTorchChat);else if(pendingTorchChat)finishTurn("error","Permiso de cámara denegado; no se cambió la linterna.");pendingTorchChat=false;}if(request==122){String id=pendingReminderId;long when=pendingReminderAt;int interval=pendingFollowInterval,repeats=pendingFollowRepeats;pendingReminderId=null;pendingReminderAt=0;pendingFollowInterval=0;pendingFollowRepeats=0;if(id!=null&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)scheduleReminder(id,when,interval,repeats);else notice("No se programó el aviso: permiso de notificaciones no concedido.");}if(request==124){if(screen==0&&pendingChatReminder!=null&&awaitingChatPermission){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)createChatReminder();else{pendingChatReminder=null;awaitingChatPermission=false;finishTurn("error","Permiso de notificaciones denegado. No se creó el recordatorio.");}}}if(request==126){if(screen==9){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)loadDeviceCalendars();else{clearCalendar();calendarStatus="No se concedió lectura del calendario.";show(9);}}}if(request==125){if(screen==0&&pendingDelegation!=null&&awaitingChatPermission){awaitingChatPermission=false;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)applyDelegation();else{pendingDelegation=null;finishTurn("error","Permiso denegado. No se creó ninguna tarea del plan.");}}}if(request==123&&pendingAlertOptIn){pendingAlertOptIn=false;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)enableSuggestionAlerts();else{notice("Avisos de sugerencias desactivados.");show(8);}}}
     private void settings(){
         ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Tu espacio",28,INK,true),2,4);add(content,text("Personaliza cómo te acompaña Nexora.",14,MUTED,false),0,12);

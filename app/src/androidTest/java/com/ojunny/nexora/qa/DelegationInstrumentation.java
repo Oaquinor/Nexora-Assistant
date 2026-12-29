@@ -3,6 +3,14 @@ package com.ojunny.nexora.qa;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.ContentUris;
+import android.Manifest;
+import android.net.Uri;
+import android.provider.CalendarContract;
+import android.os.SystemClock;
+import android.widget.TextView;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -47,6 +55,52 @@ public final class DelegationInstrumentation extends Instrumentation {
         Bitmap image=getUiAutomation().takeScreenshot();check(image!=null,"Screenshot unavailable");
         try(FileOutputStream out=getTargetContext().openFileOutput(name+".png",Context.MODE_PRIVATE)){check(image.compress(Bitmap.CompressFormat.PNG,100,out),"Screenshot failed");}finally{image.recycle();}
     }
+    private boolean hasText(View root,String label){
+        if(root instanceof TextView text&&text.getText().toString().contains(label))return true;
+        if(root instanceof ViewGroup group)for(int i=0;i<group.getChildCount();i++)if(hasText(group.getChildAt(i),label))return true;return false;
+    }
+    private void awaitText(String label){
+        for(int i=0;i<30;i++){boolean[] present={false};step(()->present[0]=hasText(activity.getWindow().getDecorView(),label));if(present[0])return;SystemClock.sleep(300);}
+        throw new AssertionError("Timed out waiting for "+label);
+    }
+    private void calendarScenario()throws Exception{
+        Context ctx=getTargetContext();check(ctx.checkSelfPermission(Manifest.permission.READ_CALENDAR)==PackageManager.PERMISSION_GRANTED,"Disposable fixture requires read permission");
+        ContentResolver resolver=ctx.getContentResolver();final String account="nexora-calendar-fixture",name="Calendario QA Nexora";
+        Uri sync=CalendarContract.Calendars.CONTENT_URI.buildUpon().appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER,"true")
+            .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME,account).appendQueryParameter(CalendarContract.Calendars.ACCOUNT_TYPE,CalendarContract.ACCOUNT_TYPE_LOCAL).build();
+        Uri cal=null,event=null;
+        // Only the disposable instrumentation APK adopts temporary shell access
+        // to seed a fictitious local calendar. The shipping APK requests read only.
+        try{
+            getUiAutomation().adoptShellPermissionIdentity(Manifest.permission.READ_CALENDAR,Manifest.permission.WRITE_CALENDAR);
+            ContentValues cv=new ContentValues();cv.put(CalendarContract.Calendars.ACCOUNT_NAME,account);cv.put(CalendarContract.Calendars.ACCOUNT_TYPE,CalendarContract.ACCOUNT_TYPE_LOCAL);cv.put(CalendarContract.Calendars.NAME,name);cv.put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,name);cv.put(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,CalendarContract.Calendars.CAL_ACCESS_OWNER);cv.put(CalendarContract.Calendars.VISIBLE,1);cv.put(CalendarContract.Calendars.SYNC_EVENTS,1);cv.put(CalendarContract.Calendars.OWNER_ACCOUNT,account);cv.put(CalendarContract.Calendars.CALENDAR_TIME_ZONE,"America/Santo_Domingo");
+            cal=resolver.insert(sync,cv);check(cal!=null,"Synthetic local calendar not created");
+            ContentValues ev=new ContentValues();ev.put(CalendarContract.Events.CALENDAR_ID,ContentUris.parseId(cal));ev.put(CalendarContract.Events.TITLE,"QA cita de calendario");long start=System.currentTimeMillis()+3_600_000L;ev.put(CalendarContract.Events.DTSTART,start);ev.put(CalendarContract.Events.DTEND,start+1_800_000L);ev.put(CalendarContract.Events.EVENT_TIMEZONE,"America/Santo_Domingo");
+            event=resolver.insert(CalendarContract.Events.CONTENT_URI,ev);check(event!=null,"Synthetic calendar event not created");
+        }finally{getUiAutomation().dropShellPermissionIdentity();}
+        try{
+            Field screen=activity.getClass().getDeclaredField("screen");screen.setAccessible(true);
+            Method show=activity.getClass().getDeclaredMethod("show",int.class);show.setAccessible(true);
+            step(()->{try{show.invoke(activity,2);}catch(Exception ex){throw new AssertionError(ex);}});
+            click("Consultar mi agenda");click("Consultar calendarios");awaitText("Ver agenda de "+name);
+            click("Ver agenda de "+name);awaitText("QA cita de calendario");screenshot("calendar-agenda");
+            // Check exact intent fields without handing the user off to a real external UI.
+            Class<?> integration=Class.forName("com.ojunny.nexora.DeviceCalendar",true,activity.getClassLoader());
+            Method editor=integration.getDeclaredMethod("eventEditor",String.class,long.class,long.class);editor.setAccessible(true);
+            long begin=System.currentTimeMillis()+7_200_000,end=begin+1_800_000;
+            Intent draft=(Intent)editor.invoke(null,"QA borrador",begin,end);
+            check(Intent.ACTION_INSERT.equals(draft.getAction())&&CalendarContract.Events.CONTENT_URI.equals(draft.getData()),"Unexpected calendar intent");
+            check(draft.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,0)==begin&&draft.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME,0)==end,"Timed draft fields lost");
+            check("QA borrador".equals(draft.getStringExtra(CalendarContract.Events.TITLE))&&!draft.hasExtra(Intent.EXTRA_EMAIL),"Unexpected invite field");
+            click("Volver a Mi día");
+            Field agenda=activity.getClass().getDeclaredField("localAgenda");agenda.setAccessible(true);check(agenda.get(activity)==null,"Calendar contents retained after navigation");
+            check(tasks().length()==2,"Reading a calendar changed personal tasks");
+        }finally{
+            getUiAutomation().adoptShellPermissionIdentity(Manifest.permission.READ_CALENDAR,Manifest.permission.WRITE_CALENDAR);
+            try{if(event!=null)resolver.delete(event,null,null);if(cal!=null){Uri delete=cal.buildUpon().appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER,"true").appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME,account).appendQueryParameter(CalendarContract.Calendars.ACCOUNT_TYPE,CalendarContract.ACCOUNT_TYPE_LOCAL).build();resolver.delete(delete,null,null);}}
+            finally{getUiAutomation().dropShellPermissionIdentity();}
+        }
+    }
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -71,7 +125,7 @@ public final class DelegationInstrumentation extends Instrumentation {
             // The parser rejects arbitrary action types before they get to the review surface.
             Method parse=planClass.getDeclaredMethod("parse",String.class,ZonedDateTime.class);parse.setAccessible(true);
             try{parse.invoke(null,"{\"kind\":\"android\",\"type\":\"send\",\"arg\":\"x\"}",ZonedDateTime.now());throw new AssertionError("Unsupported action parsed");}catch(InvocationTargetException rejected){check(rejected.getCause() instanceof JSONException,"Unexpected failure");}
-            result.putString("stream","PASS: synthetic plan review, cancel, confirm, two persistent tasks, one Android reminder, no duplicate confirmation, unsafe action rejected; no real model invoked.\n");finish(Activity.RESULT_OK,result);
+            calendarScenario();result.putString("stream","PASS: synthetic plan review, cancel, confirm, two persistent tasks, one Android reminder, no duplicate confirmation, unsafe action rejected; real local Calendar Provider fixture and timed editor intent, no real model invoked.\n");finish(Activity.RESULT_OK,result);
         }catch(Throwable e){result.putString("stream","FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+"\n");finish(Activity.RESULT_CANCELED,result);}
     }
 }

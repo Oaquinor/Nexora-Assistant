@@ -10,11 +10,16 @@ import java.util.*;
 final class DelegationPlan {
     static final int MAX_ITEMS=5, MAX_OUTPUT=8192;
     record Item(String title,long due) {}
+    record CalendarEvent(String title,long start,long end) {}
     final List<Item> items;
     final LocalCommand command;
     final String question;
+    final CalendarEvent calendarEvent;
     private DelegationPlan(List<Item> items, LocalCommand command, String question){
-        this.items=List.copyOf(items); this.command=command; this.question=question;
+        this(items,command,question,null);
+    }
+    private DelegationPlan(List<Item> items,LocalCommand command,String question,CalendarEvent calendarEvent){
+        this.items=List.copyOf(items);this.command=command;this.question=question;this.calendarEvent=calendarEvent;
     }
     // Deliberately does not permit send, call, external uploads, arbitrary Intents,
     // shell, accessibility, changing credentials, or sensitive permission changes.
@@ -36,7 +41,7 @@ final class DelegationPlan {
             For a single Android action use {"kind":"android","type":"...","arg":"..."}.
             Allowed no-argument types: calculator, calendar, camera, email, whatsapp, contacts, wifi, bluetooth, battery, settings, volume_up, volume_down, torch_on, torch_off, inbox.
             Allowed text-argument types: web, maps, event, draft_email, draft_sms, draft_whatsapp. These only open a search, app, or draft for user review; no sending, no booking, no calling.
-            An event is an untimed title for manual completion in Calendar; if the user requests a timed event, ask for clarification or propose a personal reminder only if requested.
+            For a timed calendar event use {"kind":"calendar_event","title":"...","start":"YYYY-MM-DDTHH:mm:ss±HH:mm","end":"YYYY-MM-DDTHH:mm:ss±HH:mm"}. Require explicit or unambiguous date, start and end/duration; otherwise ask a question. Nexora opens a native draft with times, never invites anyone or saves silently.
             If a request needs multiple Android actions, unsupported tools, another person's data, or external communication not just drafting, return a question explaining the limitation.
             Do not include any other fields or types. Respond in Spanish. Here is the request data:
             """;
@@ -76,6 +81,13 @@ final class DelegationPlan {
                 }
                 return new DelegationPlan(items,null,null);
             }
+            case "calendar_event" -> {
+                keys(o,"kind","title","start","end");
+                String title=string(o,"title",200);
+                long start=timestamp(string(o,"start",40),now),end=timestamp(string(o,"end",40),now);
+                if(end-start<60_000L||end-start>86_400_000L)throw invalid();
+                return new DelegationPlan(List.of(),null,null,new CalendarEvent(title,start,end));
+            }
             case "android" -> {
                 keys(o,"kind","type","arg");
                 String type=string(o,"type",32);Object val=o.opt("arg");if(!(val instanceof String arg))throw invalid();
@@ -88,7 +100,13 @@ final class DelegationPlan {
         }
     }
     boolean reminders(){return items.stream().anyMatch(i->i.due()!=0);}
-    boolean current(long now){return items.stream().allMatch(i->i.due()==0||ReminderPolicy.validSchedule(i.due(),now));}
+    boolean current(long now){return (calendarEvent==null||ReminderPolicy.validSchedule(calendarEvent.start(),now))&&items.stream().allMatch(i->i.due()==0||ReminderPolicy.validSchedule(i.due(),now));}
+    private static long timestamp(String value,ZonedDateTime now)throws JSONException{
+        try{OffsetDateTime date=OffsetDateTime.parse(value);
+            if(!now.getZone().getRules().getValidOffsets(date.toLocalDateTime()).contains(date.getOffset()))throw invalid();
+            long due=date.toInstant().toEpochMilli();if(!ReminderPolicy.validSchedule(due,now.toInstant().toEpochMilli()))throw invalid();return due;
+        }catch(DateTimeException|ArithmeticException e){throw invalid();}
+    }
     private static JSONException invalid(){return new JSONException("La IA no devolvió una propuesta válida y permitida. No se ejecutó nada.");}
     private static void keys(JSONObject o,String... names)throws JSONException{
         if(o.length()!=names.length)throw invalid();for(String name:names)if(!o.has(name))throw invalid();

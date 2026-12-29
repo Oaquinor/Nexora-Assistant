@@ -175,12 +175,14 @@ jobs:
           adb shell am force-stop com.ojunny.nexora.preview13
           adb shell pm clear com.ojunny.nexora.preview13
           adb shell pm grant com.ojunny.nexora.preview13 android.permission.POST_NOTIFICATIONS
+          adb shell pm grant com.ojunny.nexora.preview13 android.permission.READ_CALENDAR
           adb install delegation-test/app-debug-androidTest.apk
           adb shell am instrument -w com.ojunny.nexora.preview13.test/com.ojunny.nexora.qa.DelegationInstrumentation | tee delegation-result.txt
           grep -F 'PASS: synthetic plan review' delegation-result.txt
           grep -F 'INSTRUMENTATION_CODE: -1' delegation-result.txt
           adb exec-out run-as com.ojunny.nexora.preview13 cat files/delegation-review.png > smoke-results/delegation-review.png
           adb exec-out run-as com.ojunny.nexora.preview13 cat files/delegation-result.png > smoke-results/delegation-result.png
+          adb exec-out run-as com.ojunny.nexora.preview13 cat files/calendar-agenda.png > smoke-results/calendar-agenda.png
           adb shell dumpsys alarm | grep -F 'com.ojunny.nexora.TASK_REMINDER'
 
       - uses: actions/upload-artifact@v4
