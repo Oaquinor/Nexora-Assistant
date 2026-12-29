@@ -48,23 +48,48 @@ def assert_alarm_registered():
         if P in info[max(0,match.start()-700):match.end()+700]:return
     raise AssertionError("No Nexora reminder AlarmManager registration")
 def speech_fixture(action):
-    """Route only this isolated AVD's recognizer intent to the fixture, then restore components."""
+    """Synthetic Android ActivityResult. Never launch a real recognizer on the AVD."""
+    assert os.environ.get("CI")=="true" and os.environ.get("GITHUB_ACTIONS")=="true"
+    assert ui.adb("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
     package="com.ojunny.nexora.loginfixture"
     intent=["-a","android.speech.action.RECOGNIZE_SPEECH","-c","android.intent.category.DEFAULT"]
+    def resolution():
+        return ui.adb("shell","cmd","package","resolve-activity","--brief",*intent).decode()
+    def is_fixture(out):
+        return any(line.strip().startswith(package+"/") for line in out.splitlines())
+    def is_chooser(out):
+        return any(line.strip().startswith("android/") and "ResolverActivity" in line for line in out.splitlines())
     query=ui.adb("shell","cmd","package","query-activities","--brief","--components",*intent).decode()
     found=re.findall(r"(?m)^\s*([A-Za-z0-9_.]+/[A-Za-z0-9_.$]+)\s*$",query)
     assert any(component.startswith(package+"/") for component in found),query
     disabled=[]
     try:
-        for component in found:
-            if not component.startswith(package+"/"):
-                ui.adb("shell","pm","disable-user","--user","0",component);disabled.append(component)
-        resolved=ui.adb("shell","cmd","package","resolve-activity","--brief",*intent).decode()
-        assert package in resolved,"Refusing to open any real speech recognizer"
-        ui.choose("Dictar comando por voz");ui.contains("Dictado sintético QA")
+        resolved=resolution()
+        # A system chooser is safe: select the synthetic activity explicitly without opening
+        # another app. If the emulator has a real preferred recognizer, temporarily disable
+        # only the enumerated recognizer packages (not their protected components).
+        if not is_fixture(resolved) and not is_chooser(resolved):
+            for other in sorted({component.split("/",1)[0] for component in found if not component.startswith(package+"/")}):
+                info=ui.adb("shell","dumpsys","package",other).decode(errors="replace")
+                match=re.search(r"(?m)^\s*User 0:[^\n]*\benabled=(\d+)\b",info)
+                assert match and match.group(1) in ("0","1"),"Unknown prior package state; refusing to modify "+other
+                prior=match.group(1)
+                ui.adb("shell","pm","disable-user","--user","0",other)
+                disabled.append((other,prior))
+            resolved=resolution()
+        assert is_fixture(resolved) or is_chooser(resolved),"Refusing to open any real speech recognizer"
+        ui.choose("Dictar comando por voz")
+        if is_chooser(resolved):
+            ui.choose("Nexora QA Dictado")
+            # Android may ask whether this association is for one time or always.
+            nodes=list(ui.dump().iter("node"))
+            if not any("Dictado sintético QA" in n.get("text","") for n in nodes):
+                ui.choose("Just once")
+        ui.contains("Dictado sintético QA")
         ui.choose(action);time.sleep(.5)
     finally:
-        for component in disabled:ui.adb("shell","pm","enable","--user","0",component)
+        for other,prior in reversed(disabled):
+            ui.adb("shell","pm","default-state" if prior=="0" else "enable","--user","0",other)
 def clarification_smoke():
     ui.choose("Inicio");clear_current()
     say("mira, estoy en una reunion, contestame un mensaje")
