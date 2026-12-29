@@ -20,6 +20,19 @@ public class DesignPolicyTest {
                 assertTrue("Contrast "+Integer.toHexString(bg)+"/"+Integer.toHexString(fg),DesignPolicy.contrast(fg,bg)>=4.5);
         }
     }
+    @Test public void manualAndSystemThemeSelectionsAndContrast(){
+        assertEquals(ThemeMode.SYSTEM,ThemeMode.parse("invalid"));
+        assertFalse(ThemeMode.SYSTEM.dark(false));assertTrue(ThemeMode.SYSTEM.dark(true));
+        assertFalse(ThemeMode.LIGHT.dark(true));assertTrue(ThemeMode.DARK.dark(false));
+        assertEquals(ThemeMode.LIGHT,ThemeMode.parse("LIGHT"));
+        for(boolean dark:new boolean[]{false,true}){
+            DesignPolicy.Palette p=DesignPolicy.palette(dark);
+            for(int bg:new int[]{p.bg(),p.top(),p.panel(),p.panelAlt(),p.tint()})
+                for(int fg:new int[]{p.ink(),p.muted(),p.teal(),p.accent(),p.error()})
+                    assertTrue("contrast "+dark+" "+Integer.toHexString(bg)+"/"+Integer.toHexString(fg),DesignPolicy.contrast(fg,bg)>=4.5);
+            assertTrue(DesignPolicy.contrast(p.teal(),p.accentInk())>=4.5);
+        }
+    }
     @Test public void compactDockLabelRespectsLargeText(){
         assertEquals("Conexiones",DesignPolicy.dockCaption("Conexiones",320,1f));
         assertEquals("Conex.",DesignPolicy.dockCaption("Conexiones",320,1.3f));

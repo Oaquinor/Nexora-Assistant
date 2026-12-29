@@ -15,14 +15,14 @@ android {
         minSdk 26
         targetSdk 35
         testInstrumentationRunner "com.ojunny.nexora.qa.DelegationInstrumentation"
-        versionCode 15
-        versionName "0.15.0"
+        versionCode 16
+        versionName "0.16.0"
         buildConfigField "boolean", "FAST_FOLLOWUP_QA", fastFollowupQa.toString()
         buildConfigField "boolean", "NEXORA_PRIVATE_PILOT", privatePilot.toString()
         buildConfigField "String", "NEXORA_MANAGED_ORIGIN", "\""+managedOrigin+"\""
     }
     buildTypes {
-        debug { applicationIdSuffix = fastFollowupQa ? ".preview15qa" : ".preview15"; versionNameSuffix "-preview" }
+        debug { applicationIdSuffix = fastFollowupQa ? ".preview16qa" : ".preview16"; versionNameSuffix "-preview" }
         release { buildConfigField "boolean", "FAST_FOLLOWUP_QA", "false" }
     }
     compileOptions {

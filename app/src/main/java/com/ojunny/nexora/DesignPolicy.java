@@ -5,6 +5,12 @@ final class DesignPolicy {
     static final int BG=0xfff4f7f3, PANEL=0xffffffff, PANEL_ALT=0xfff0f5f1, BORDER=0xffcbd9d1;
     static final int INK=0xff172f29,MUTED=0xff4e655d,TEAL=0xff096d56,ACCENT=0xff405d98,ACCENT_INK=0xffffffff;
     static final int TOP=0xfffbfcfa, TINT=0xffe1f1e8, TINT_BORDER=0xffb9d8c6, ERROR=0xffa42e28;
+    record Palette(int bg,int panel,int panelAlt,int border,int ink,int muted,int teal,int accent,int accentInk,
+        int top,int tint,int tintBorder,int error,int ripple){}
+    private static final Palette LIGHT=new Palette(BG,PANEL,PANEL_ALT,BORDER,INK,MUTED,TEAL,ACCENT,ACCENT_INK,TOP,TINT,TINT_BORDER,ERROR,0x19096d56);
+    private static final Palette DARK=new Palette(0xff101917,0xff1b2925,0xff22332e,0xff42534b,0xfff0f5f1,0xffb8c9c0,
+        0xff86e1c4,0xffb4c4f3,0xff10251f,0xff14221e,0xff253d34,0xff416456,0xffffbdaf,0x3386e1c4);
+    static Palette palette(boolean dark){return dark?DARK:LIGHT;}
     static final int TOUCH_MIN=48, MAX_CONTENT=580;
     static int margin(int width){return width<=350?14:width<=550?18:24;}
     static int contentWidth(int available){return Math.min(MAX_CONTENT,Math.max(1,available));}

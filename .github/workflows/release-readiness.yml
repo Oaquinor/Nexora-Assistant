@@ -7,6 +7,7 @@ on:
       - 'preview13*'
       - 'managed14*'
       - 'light15*'
+      - 'adaptive16*'
       - main
     paths:
       - 'app/**'

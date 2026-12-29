@@ -1,0 +1,16 @@
+<resources>
+    <style name="NexoraLight" parent="@style/NexoraLightBase">
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <style name="NexoraDark" parent="@style/NexoraDarkBase">
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <style name="NexoraDialogLight" parent="@style/NexoraDialogLightBase">
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <style name="NexoraDialogDark" parent="@style/NexoraDialogDarkBase">
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

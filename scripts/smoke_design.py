@@ -37,6 +37,13 @@ def assert_light(name):
     pixels=list(sample.getdata())
     bright=sum(1 for r,g,b in pixels if .2126*r+.7152*g+.0722*b>=180)/len(pixels)
     assert bright>=.68,(name,"light coverage",bright)
+def assert_dark(name):
+    image=Image.open(ui.OUT/(name+".png")).convert("RGB")
+    w,h=image.size
+    sample=image.crop((int(w*.08),int(h*.12),int(w*.92),int(h*.85))).resize((84,84))
+    pixels=list(sample.getdata())
+    dark=sum(1 for r,g,b in pixels if .2126*r+.7152*g+.0722*b<=95)/len(pixels)
+    assert dark>=.68,(name,"dark coverage",dark)
 def home(width,height):
     viewport(width,height);reset_chat()
     ui.contains("NEXORA");ui.contains("Modo reunión")
@@ -70,7 +77,7 @@ def launcher_icon():
     ui.adb("shell","input","keyevent","3");time.sleep(1)
     ui.adb("shell","input","swipe","390","1510","390","325","450");time.sleep(1)
     for _ in range(5):
-        if any("Nexora 0.15" in (n.get("text","")+" "+n.get("content-desc","")) for n in nodes()):
+        if any("Nexora 0.16" in (n.get("text","")+" "+n.get("content-desc","")) for n in nodes()):
             ui.shot("design-launcher-icon");return
         ui.adb("shell","input","swipe","390","1400","390","650","400");time.sleep(.5)
     ui.shot("design-launcher-not-found")
@@ -81,12 +88,6 @@ def main():
     assert os.environ.get("CI")=="true" and os.environ.get("GITHUB_ACTIONS")=="true"
     assert ui.adb("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
     home(320,640)
-    # Explicitly force dark OS mode on a disposable emulator, verify app remains light.
-    ui.adb("shell","cmd","uimode","night","yes")
-    try:
-        viewport(320,640);ui.contains("Hola, soy");ui.shot("design-system-dark-app-light");assert_light("design-system-dark-app-light")
-    finally:
-        ui.adb("shell","cmd","uimode","night","no");time.sleep(.8);ui.launch()
     ui.choose("Escribe un mensaje");ui.adb("shell","input","text","estoy%sen%suna%sreunion");ui.choose("Enviar mensaje")
     ui.hide_ime();ui.contains("Mensajería inteligente");ui.contains("En pausa");ui.shot("design-320-comando-reunion-sin-activar")
     if find_desc("Inicio") is None:ui.adb("shell","input","keyevent","4");time.sleep(.4)

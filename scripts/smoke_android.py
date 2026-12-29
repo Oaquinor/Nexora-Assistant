@@ -1,7 +1,7 @@
 """Smoke test on an authorized synthetic AVD. No real notifications, accounts or messages."""
 import os,re,subprocess,time,xml.etree.ElementTree as ET
 from pathlib import Path
-P="com.ojunny.nexora.preview15"
+P="com.ojunny.nexora.preview16"
 OUT=Path(os.environ.get("NEXORA_SMOKE_OUT","smoke-results"));OUT.mkdir(exist_ok=True)
 def adb(*args):
     return subprocess.check_output(["adb",*args], timeout=45)
