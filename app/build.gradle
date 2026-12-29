@@ -1,6 +1,12 @@
 plugins { id 'com.android.application' }
 def fastFollowupQa=providers.gradleProperty('nexoraFastFollowupQa').orElse('false').get() == 'true'
 if(fastFollowupQa && (System.getenv('CI')!='true' || System.getenv('GITHUB_ACTIONS')!='true')) throw new GradleException('Fast follow-up APK is CI-only')
+def managedOrigin=providers.gradleProperty('nexoraManagedOrigin').orElse('').get()
+if(managedOrigin && !(managedOrigin ==~ /https:\/\/[A-Za-z0-9.-]+(?::[1-9][0-9]{0,4})?\/?/)) throw new GradleException('nexoraManagedOrigin must be the operator HTTPS origin, not a URL with credentials or paths')
+if(managedOrigin.endsWith('/')) managedOrigin=managedOrigin.substring(0,managedOrigin.length()-1)
+managedOrigin=managedOrigin.toLowerCase(java.util.Locale.ROOT)
+def privatePilot=providers.gradleProperty('nexoraPrivatePilot').orElse('false').get() == 'true'
+if(privatePilot && !(managedOrigin ==~ /https:\/\/[a-z0-9.-]+\.ts\.net/)) throw new GradleException('Private PC pilot requires a Tailscale HTTPS hostname')
 android {
     namespace 'com.ojunny.nexora'
     compileSdk 35
@@ -9,12 +15,14 @@ android {
         minSdk 26
         targetSdk 35
         testInstrumentationRunner "com.ojunny.nexora.qa.DelegationInstrumentation"
-        versionCode 13
-        versionName "0.13.0"
+        versionCode 14
+        versionName "0.14.0"
         buildConfigField "boolean", "FAST_FOLLOWUP_QA", fastFollowupQa.toString()
+        buildConfigField "boolean", "NEXORA_PRIVATE_PILOT", privatePilot.toString()
+        buildConfigField "String", "NEXORA_MANAGED_ORIGIN", "\""+managedOrigin+"\""
     }
     buildTypes {
-        debug { applicationIdSuffix = fastFollowupQa ? ".preview13qa" : ".preview13"; versionNameSuffix "-preview" }
+        debug { applicationIdSuffix = fastFollowupQa ? ".preview14qa" : ".preview14"; versionNameSuffix "-preview" }
         release { buildConfigField "boolean", "FAST_FOLLOWUP_QA", "false" }
     }
     compileOptions {

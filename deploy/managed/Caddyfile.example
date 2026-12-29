@@ -1,0 +1,6 @@
+# Replace this placeholder with the operator's dedicated, approved hostname.
+# Do not expose OpenClaw or its private bridges. Do not enable access logging
+# of OAuth callback queries or authentication bodies.
+nexora.example {
+    reverse_proxy 127.0.0.1:8795
+}

@@ -60,7 +60,7 @@ def launcher_icon():
     ui.adb("shell","input","keyevent","3");time.sleep(1)
     ui.adb("shell","input","swipe","390","1510","390","325","450");time.sleep(1)
     for _ in range(5):
-        if any("Nexora 0.13" in (n.get("text","")+" "+n.get("content-desc","")) for n in nodes()):
+        if any("Nexora 0.14" in (n.get("text","")+" "+n.get("content-desc","")) for n in nodes()):
             ui.shot("design-launcher-icon");return
         ui.adb("shell","input","swipe","390","1400","390","650","400");time.sleep(.5)
     ui.shot("design-launcher-not-found")

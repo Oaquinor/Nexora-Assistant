@@ -1,0 +1,7 @@
+{
+  "public_origin": "https://nexora.example",
+  "openai_client_id": "oaiapp_example",
+  "auth_method": "none",
+  "db": "/var/lib/nexora/control/auth.sqlite",
+  "routes": {}
+}

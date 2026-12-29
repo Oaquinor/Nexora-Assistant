@@ -1,0 +1,23 @@
+[Unit]
+Description=Nexora managed account and internal routing control
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=nexora-control
+Group=nexora-control
+WorkingDirectory=/opt/nexora
+Environment=NEXORA_MANAGED_CONFIG=/etc/nexora/managed.json
+ExecStart=/opt/nexora/venv/bin/uvicorn managed.server:production_app --factory --app-dir /opt/nexora/bridge --host 127.0.0.1 --port 8795 --workers 1 --no-access-log --no-proxy-headers
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/nexora/control
+RestrictSUIDSGID=true
+[Install]
+WantedBy=multi-user.target

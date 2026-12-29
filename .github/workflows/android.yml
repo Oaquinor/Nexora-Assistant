@@ -28,11 +28,16 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - run: python -m pip install -r bridge/managed/requirements.txt
       - run: python -m unittest discover -s bridge -p 'test_*.py' -v
       - uses: actions/upload-artifact@v4
         with:
           name: Nexora-Android-QA
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Compile internally managed variant (synthetic origin)
+        run: |
+          gradle --no-daemon :app:assembleDebug -PnexoraManagedOrigin=https://nexora.example
+          gradle --no-daemon :app:assembleDebug -PnexoraManagedOrigin=https://nexora-fixture.private-test.ts.net -PnexoraPrivatePilot=true
       - name: Build separate delegation instrumentation
         run: gradle --no-daemon :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
@@ -41,9 +46,9 @@ jobs:
           path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Verify distributed package and compile separate accelerated QA APK
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview13'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview14'"
           gradle --no-daemon :app:assembleDebug -PnexoraFastFollowupQa=true
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview13qa'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ojunny.nexora.preview14qa'"
       - uses: actions/upload-artifact@v4
         with:
           name: Nexora-Fast-Followup-TEST-ONLY
@@ -231,17 +236,17 @@ jobs:
           adb install smoke-apk/app-debug.apk
           adb shell wm size 780x1688
           adb shell wm density 320
-          adb shell pm grant com.ojunny.nexora.preview13 android.permission.POST_NOTIFICATIONS
-          adb shell pm grant com.ojunny.nexora.preview13 android.permission.READ_CALENDAR
+          adb shell pm grant com.ojunny.nexora.preview14 android.permission.POST_NOTIFICATIONS
+          adb shell pm grant com.ojunny.nexora.preview14 android.permission.READ_CALENDAR
           adb install delegation-test/app-debug-androidTest.apk
           mkdir -p smoke-results
           trap 'adb logcat -d -s NexoraDelegationQA AndroidRuntime > smoke-results/instrumentation-log.txt || true; adb exec-out screencap -p > smoke-results/instrumentation-final-screen.png || true' EXIT
-          timeout 180 adb shell am instrument -w -r com.ojunny.nexora.preview13.test/com.ojunny.nexora.qa.DelegationInstrumentation | tee delegation-result.txt
+          timeout 180 adb shell am instrument -w -r com.ojunny.nexora.preview14.test/com.ojunny.nexora.qa.DelegationInstrumentation | tee delegation-result.txt
           grep -F 'PASS: synthetic plan review' delegation-result.txt
           grep -E '^INSTRUMENTATION_CODE: -1[[:space:]]*$' delegation-result.txt
-          adb exec-out run-as com.ojunny.nexora.preview13 cat files/delegation-review.png > smoke-results/delegation-review.png
-          adb exec-out run-as com.ojunny.nexora.preview13 cat files/delegation-result.png > smoke-results/delegation-result.png
-          adb exec-out run-as com.ojunny.nexora.preview13 cat files/calendar-agenda.png > smoke-results/calendar-agenda.png
+          adb exec-out run-as com.ojunny.nexora.preview14 cat files/delegation-review.png > smoke-results/delegation-review.png
+          adb exec-out run-as com.ojunny.nexora.preview14 cat files/delegation-result.png > smoke-results/delegation-result.png
+          adb exec-out run-as com.ojunny.nexora.preview14 cat files/calendar-agenda.png > smoke-results/calendar-agenda.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

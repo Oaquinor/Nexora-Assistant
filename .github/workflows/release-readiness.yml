@@ -5,6 +5,7 @@ on:
     branches:
       - 'preview11*'
       - 'preview13*'
+      - 'managed14*'
       - main
     paths:
       - 'app/**'

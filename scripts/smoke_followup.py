@@ -2,7 +2,7 @@
 import os,time,re
 import smoke_android as ui
 
-ui.P="com.ojunny.nexora.preview13qa"
+ui.P="com.ojunny.nexora.preview14qa"
 P=ui.P
 TASK="QA seguimiento real"
 def active(title):

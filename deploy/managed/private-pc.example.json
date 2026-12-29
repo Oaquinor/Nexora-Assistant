@@ -1,0 +1,10 @@
+{
+  "mode": "private_tailnet",
+  "public_origin": "https://nexora-fixture.private-test.ts.net",
+  "owner_login": "owner@example.invalid",
+  "db": "/var/lib/nexora/control/auth.sqlite",
+  "owner_route": {
+    "origin": "http://127.0.0.1:8788",
+    "token": "EXAMPLE_NOT_A_REAL_BRIDGE_SECRET_0000000000000"
+  }
+}

@@ -138,7 +138,7 @@ public final class DelegationInstrumentation extends Instrumentation {
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
-            progress("QA: start");Context ctx=getTargetContext();check(ctx.getPackageName().equals("com.ojunny.nexora.preview13"),"Not the intended disposable preview");
+            progress("QA: start");Context ctx=getTargetContext();check(ctx.getPackageName().equals("com.ojunny.nexora.preview14"),"Not the intended disposable preview");
             check((ctx.getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0,"Refusing non-debug target");
             Intent launch=new Intent().setClassName(ctx.getPackageName(),"com.ojunny.nexora.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             progress("QA: launch target");activity=startActivitySync(launch);SystemClock.sleep(400);progress("QA: target launched");
