@@ -44,13 +44,16 @@ public class MainActivity extends Activity {
     }
     private void updateSystemBars(){
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
-        if(Build.VERSION.SDK_INT>=30&&getWindow().getInsetsController()!=null){
-            int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            getWindow().getInsetsController().setSystemBarsAppearance(darkAppearance?0:mask,mask);
-        }else{
-            View decor=getWindow().getDecorView();int mask=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-            decor.setSystemUiVisibility((decor.getSystemUiVisibility()&~mask)|(darkAppearance?0:mask));
+        View decor=getWindow().getDecorView();
+        // The window controller does not exist before the decor view has attached.
+        // Calling PhoneWindow.getInsetsController during initial onCreate can crash.
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController controller=decor.getWindowInsetsController();
+            if(controller!=null){int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(darkAppearance?0:mask,mask);return;}
         }
+        int mask=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        decor.setSystemUiVisibility((decor.getSystemUiVisibility()&~mask)|(darkAppearance?0:mask));
     }
     private void selectTheme(ThemeMode mode){
         if(busy||chatRunning()||catalogLoading){notice("Espera a que termine la solicitud actual.");return;}
@@ -79,7 +82,7 @@ public class MainActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private TextToSpeech tts; private boolean ttsReady=false,busy=false,drafting=false; private int screen=0; private volatile int requestGeneration=0; private volatile int draftEpoch=0;
     @Override public void onCreate(Bundle state){
-        loadAppearance(true);super.onCreate(state);if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);updateSystemBars();config=new SecureConfig(this);direct=new ChatGptAccounts(this);directMode=!configuredManaged()&&direct.signedIn()&&!getPreferences(MODE_PRIVATE).getBoolean("prefer_managed",false);tasks=new TaskStore(this);automations=new AutomationStore(this);routines=new RoutineStore(this);registerShortcuts();reminders=new ReminderManager(this);proactive=new ProactiveStore(this);reminders.restore();vault=new ConversationVault(this);loadConversation();
+        loadAppearance(true);super.onCreate(state);if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);config=new SecureConfig(this);direct=new ChatGptAccounts(this);directMode=!configuredManaged()&&direct.signedIn()&&!getPreferences(MODE_PRIVATE).getBoolean("prefer_managed",false);tasks=new TaskStore(this);automations=new AutomationStore(this);routines=new RoutineStore(this);registerShortcuts();reminders=new ReminderManager(this);proactive=new ProactiveStore(this);reminders.restore();vault=new ConversationVault(this);loadConversation();
         tts=new TextToSpeech(this,status->{if(status==TextToSpeech.SUCCESS&&tts!=null){ttsReady=true;tts.setLanguage(new Locale("es","DO"));}});
         show(ReminderManager.OPEN.equals(getIntent().getAction())?2:ProactiveAlertManager.OPEN.equals(getIntent().getAction())?8:ContextReviewNotice.OPEN.equals(getIntent().getAction())?5:"com.ojunny.nexora.OPEN_ROUTINES".equals(getIntent().getAction())?7:0);
         if(Intent.ACTION_ASSIST.equals(getIntent().getAction()))root.post(this::listen);
@@ -167,7 +170,7 @@ public class MainActivity extends Activity {
                 boolean typing=i.isVisible(WindowInsets.Type.ime());outer.setPadding(dp(margin)+bars.left,dp(8)+bars.top,dp(margin)+bars.right,dp(6)+Math.max(bars.bottom,ime.bottom));nav.setVisibility(typing?View.GONE:View.VISIBLE);if(conversationFooter!=null)conversationFooter.setVisibility(typing?View.GONE:View.VISIBLE);}
             return i;
         });
-        setContentView(outer);outer.requestApplyInsets();
+        setContentView(outer);updateSystemBars();outer.post(()->{if(root==outer&&!isDestroyed())updateSystemBars();});outer.requestApplyInsets();
         if(target==0&&restoreFocus&&input!=null){input.requestFocus();input.setSelection(input.length());}
     }
     private String connectionLabel(){
