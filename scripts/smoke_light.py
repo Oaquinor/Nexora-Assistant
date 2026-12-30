@@ -12,19 +12,31 @@ def osmode(mode):
     ui.adb("shell","cmd","uimode","night",mode);time.sleep(1.3)
 def home():
     ui.choose("Inicio");ui.contains("Hola, soy")
+def launched_home():
+    # Startup can temporarily expose the system launcher, notably after force-stop.
+    # Wait for the exact Nexora text without repeating any input or relaxing color checks.
+    ui.launch()
+    for _ in range(4):
+        try:
+            ui.contains("Hola, soy");return
+        except (AssertionError,RuntimeError):time.sleep(.8)
+    ui.shot("failure-theme-startup")
+    (ui.OUT/"failure-theme-startup-log.txt").write_bytes(ui.adb("logcat","-d","-s","AndroidRuntime"))
+    (ui.OUT/"failure-theme-startup-activity.txt").write_bytes(ui.adb("shell","dumpsys","activity","activities"))
+    raise AssertionError("Nexora did not return to its home after restart")
 
 def main():
     assert os.environ.get("CI")=="true" and os.environ.get("GITHUB_ACTIONS")=="true"
     assert ui.adb("shell","getprop","ro.kernel.qemu").decode().strip()=="1"
     ui.adb("shell","wm","size","780x1688");ui.adb("shell","wm","density","320")
-    osmode("yes");ui.launch();ui.contains("Hola, soy");capture("theme-system-dark-home",True)
+    osmode("yes");launched_home();capture("theme-system-dark-home",True)
     ui.choose("Abrir perfil");theme("Claro","Claro · Claro activo");capture("theme-manual-light-settings")
     # Explicit light stays light with OS dark and after process restart.
-    ui.adb("shell","am","force-stop",ui.P);ui.launch();ui.contains("Hola, soy");capture("theme-manual-light-restored")
+    ui.adb("shell","am","force-stop",ui.P);launched_home();capture("theme-manual-light-restored")
     ui.choose("Abrir perfil");theme("Sistema","Sistema · Oscuro activo");capture("theme-system-dark-settings",True)
     osmode("no");ui.contains_scroll("Tema: Sistema · Claro activo");capture("theme-system-light-settings")
     theme("Oscuro","Oscuro · Oscuro activo");capture("theme-manual-dark-settings",True)
-    ui.adb("shell","am","force-stop",ui.P);ui.launch();ui.contains("Hola, soy");capture("theme-manual-dark-restored",True)
+    ui.adb("shell","am","force-stop",ui.P);launched_home();capture("theme-manual-dark-restored",True)
     ui.choose("Ver ejemplos de comandos");ui.contains("¿Qué quieres que haga?");ui.shot("theme-dark-dialog");ui.choose("Cerrar")
     ui.choose("Abrir perfil");theme("Sistema","Sistema · Claro activo");home();capture("theme-light-390-home")
     for label in ["Inicio","Flujos","Mi día","Conexiones","Dictar comando por voz","Enviar mensaje","Abrir perfil"]:assert_touch(label)

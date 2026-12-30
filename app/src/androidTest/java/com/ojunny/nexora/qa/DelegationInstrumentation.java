@@ -163,11 +163,11 @@ public final class DelegationInstrumentation extends Instrumentation {
             call(activity,"append",new Class<?>[]{String.class,String.class},"user","QA conversación de cuenta A");
             call(activity,"append",new Class<?>[]{String.class,String.class},"assistant","QA respuesta A");
         }catch(Exception e){throw new AssertionError(e);}});
-        step(assertPrivate);screenshot("managed-active");
+        step(assertPrivate);screenshot("managed-active");step(()->{try{((TextView)member("input")).setText("QA borrador privado A");}catch(Exception e){throw new AssertionError(e);}});
         step(()->{try{apply.invoke(activity,offline,null);}catch(Exception e){throw new AssertionError(e);}});
-        step(assertLocked);awaitText("No hay conexión con tu PC");screenshot("managed-offline");
+        step(assertLocked);awaitText("No hay conexión con tu PC");awaitText("tus acciones locales y recordatorios siguen disponibles");step(()->{check(find(activity.getWindow().getDecorView(),"Verificar conexión")!=null,"No retry on unavailable PC");check(!hasText(activity.getWindow().getDecorView(),"QA borrador privado A"),"Unsent A text leaked");});screenshot("managed-offline");
         step(()->{try{apply.invoke(activity,ready,create.newInstance(a,1));}catch(Exception e){throw new AssertionError(e);}});
-        awaitText("Sesión vencida o revocada");step(assertLocked);screenshot("managed-expired");
+        awaitText("Sesión vencida o revocada");step(assertLocked);step(()->check(find(activity.getWindow().getDecorView(),"Volver a conectar")!=null,"Missing renew action"));screenshot("managed-expired");
         // A fresh token with the SAME authenticated opaque account must reopen its encrypted record.
         step(()->{try{call(config,"save",saveParams,origin,"openclaw/default","Nexora","uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",false,a);
             apply.invoke(activity,ready,create.newInstance(a,60));}catch(Exception e){throw new AssertionError(e);}});

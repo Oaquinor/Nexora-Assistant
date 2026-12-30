@@ -212,7 +212,7 @@ public class MainActivity extends Activity {
     private String connectionLabel(){
         if(chatRunning())return "● "+(partialText.isEmpty()?"Consultando…":"Recibiendo respuesta…");
         if(directMode)return direct.plan()?sessionVerified?"● ChatGPT · respuesta comprobada":"● ChatGPT · plan autorizado":"● ChatGPT · solo identidad";
-        if(configuredManaged()&&managedBound())return "● "+managedStateLabel();
+        if(configuredManaged()&&managedBound())return "● "+switch(managedState){case READY->"Sesión Nexora verificada";case CHECKING->"Verificando sesión…";case EXPIRED->"Sesión requiere renovación";case OFFLINE->BuildConfig.NEXORA_PRIVATE_PILOT?"PC sin conexión":"Servicio sin conexión";case FORBIDDEN->"Acceso privado no confirmado";};
         return managedSelected()?(sessionVerified?"● "+(configuredManaged()?"Nexora":"OpenClaw")+" · sesión verificada":"● "+(configuredManaged()?"Nexora":"OpenClaw")+" · por verificar"):"● Modo local · sin cuenta";
     }
     private void chat(){
@@ -244,7 +244,7 @@ public class MainActivity extends Activity {
                 LinearLayout link=card();if(windowWidth()<=350)link.setPadding(dp(10),dp(8),dp(10),dp(8));
                 add(link,text(directMode?"Has verificado tu identidad; autoriza el uso del plan para conversar." :BuildConfig.NEXORA_PRIVATE_PILOT?"Conecta tu PC para conversar con IA. Tus acciones locales no necesitan una cuenta.":"Conecta ChatGPT para conversar con IA. Tus acciones locales no necesitan una cuenta.",14,MUTED,false),0,6);
                 add(link,button(loginButton(),this::accountPicker,true),0,0);add(chatRows,link,0,9);
-            }else add(chatRows,text("Puedes conversar o pedir una acción de Android. Las acciones se ejecutan solo con tu autorización.",14,MUTED,false),0,8);
+            }else add(chatRows,text(configuredManaged()&&managedBound()&&!managedSelected()?"Mientras recuperas la conexión, tus acciones locales y recordatorios siguen disponibles.":"Puedes conversar o pedir una acción de Android. Las acciones se ejecutan solo con tu autorización.",14,MUTED,false),0,8);
             add(chatRows,text("PARA EMPEZAR",11,TEAL,true),5,4);
             if(fontScale()<=1.2f){
                 LinearLayout quick=row();LinearLayout.LayoutParams first=new LinearLayout.LayoutParams(0,-2,1);first.rightMargin=dp(5);
@@ -920,7 +920,7 @@ pendingDelegation=proposal;
     private void connections(){
         ScrollView scroll=pageScroll();LinearLayout content=column();scroll.addView(content);body.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Conexiones",29,INK,true),2,4);add(content,text("Todas tus capacidades y su estado real, en un solo lugar.",14,MUTED,false),0,12);
-        LinearLayout ai=card();add(ai,text("✦  NEXORA INTELLIGENCE",12,ACCENT,true),0,5);add(ai,text(directMode?direct.label():managedSelected()?managedLabel():"Conecta tu cuenta",20,INK,true),0,7);
+        LinearLayout ai=card();add(ai,text("✦  NEXORA INTELLIGENCE",12,ACCENT,true),0,5);add(ai,text(directMode?direct.label():managedBound()?managedLabel():"Conecta tu cuenta",20,INK,true),0,7);
         add(ai,text(directMode?direct.plan()?"Las solicitudes elegibles usan tu plan de ChatGPT.":"Identidad verificada. El uso del plan no está autorizado.":managedSelected()?"Tu motor está administrado por Nexora. No necesitas configurar OpenClaw.":BuildConfig.NEXORA_PRIVATE_PILOT?"Conecta tus dispositivos a tu red privada. El motor está en tu PC.":"Inicia sesión en el navegador oficial de ChatGPT.",13,MUTED,false),0,8);
         if(configuredManaged()&&managedBound()){
             add(ai,text(managedStateLabel(),13,MUTED,false),0,5);
@@ -1192,7 +1192,7 @@ pendingDelegation=proposal;
         ScrollView sc=pageScroll();LinearLayout content=column();sc.addView(content);body.addView(sc,new LinearLayout.LayoutParams(-1,-1));
         add(content,text("Tu espacio",28,INK,true),2,4);add(content,text("Personaliza cómo te acompaña Nexora.",14,MUTED,false),0,12);
         LinearLayout account=card();add(account,text("Cuenta y asistente",18,INK,true),0,5);
-        add(account,text(directMode?direct.label():managedSelected()?managedLabel():"Sin cuenta vinculada",15,directMode||managedSelected()?TEAL:MUTED,true),0,7);
+        add(account,text(directMode?direct.label():managedBound()?managedLabel():"Sin cuenta vinculada",15,directMode||managedSelected()?TEAL:MUTED,true),0,7);
         if(directMode)add(account,text(direct.plan()?"Las solicitudes elegibles usan tu plan de ChatGPT.":"Identidad verificada; uso del plan no autorizado.",13,MUTED,false),0,6);
         if(configuredManaged()&&managedBound()){
             add(account,text(managedStateLabel(),13,MUTED,false),0,6);
@@ -1264,7 +1264,7 @@ pendingDelegation=proposal;
                 if(!result.status().equals("ready"))throw new java.io.IOException("No se autorizó el acceso.");
                 issued=result.token();final String token=issued;
                 final ManagedSession.Verified verified=GatewayClient.sessionStatus(origin,token);
-                final String previous=managedBound()?config.token():"";
+                String previousToken="";try{if(managedBound())previousToken=config.token();}catch(Exception ignored){}final String previous=previousToken;
                 JSONObject catalog=GatewayClient.models(origin,token);JSONArray models=catalog.getJSONArray("models");String selected=Endpoint.model(catalog.getString("default"));
                 boolean available=false;for(int i=0;i<models.length();i++)if(selected.equals(models.getJSONObject(i).optString("id")))available=true;
                 if(!available||models.length()>12)throw new java.io.IOException("El servicio todavía no tiene un agente autorizado.");
@@ -1345,7 +1345,7 @@ pendingDelegation=proposal;
         busy=true;final int generation=++requestGeneration;worker.submit(()->{try{GatewayClient.revoke(config.origin(),config.token());runOnUiThread(()->{if(!isDestroyed()&&generation==requestGeneration)clearSession();});}
         catch(Exception e){runOnUiThread(()->{if(isDestroyed()||generation!=requestGeneration)return;busy=false;new AlertDialog.Builder(this).setTitle("No se pudo revocar en el servidor").setMessage("Puedes borrar la sesión local, pero el acceso del servidor puede seguir vigente hasta que expire.").setNegativeButton("Cancelar",null).setPositiveButton("Borrar localmente",(x,y)->clearSession()).show();});}});
     }).show();}
-    private void clearSession(){if(automations.contextual())automations.stop();try{if(configuredManaged()&&!config.savedAccountId().isEmpty())vault.clear(ManagedSession.scope(config.origin(),config.savedAccountId()));vault.clear(ConversationVault.scope("openclaw",config.origin()+"|"+config.sessionStamp()));}catch(Exception ignored){}managedState=ManagedSession.State.CHECKING;verifiedManagedAccount="";managedUntil=0;getPreferences(MODE_PRIVATE).edit().putBoolean("prefer_managed",false).apply();directMode=!configuredManaged()&&direct.signedIn();requestGeneration++;draftEpoch++;busy=false;sessionVerified=false;config.disconnect();modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();loadConversation();if(tts!=null)tts.stop();show(4);}
+    private void clearSession(){if(automations.contextual())automations.stop();try{if(configuredManaged()&&!config.savedAccountId().isEmpty())vault.clear(ManagedSession.scope(config.origin(),config.savedAccountId()));vault.clear(ConversationVault.scope("openclaw",config.origin()+"|"+config.sessionStamp()));}catch(Exception ignored){}managedTimer.removeCallbacksAndMessages(null);managedState=ManagedSession.State.CHECKING;verifiedManagedAccount="";managedUntil=0;getPreferences(MODE_PRIVATE).edit().putBoolean("prefer_managed",false).apply();directMode=!configuredManaged()&&direct.signedIn();requestGeneration++;draftEpoch++;busy=false;sessionVerified=false;config.disconnect();modelCatalog=new JSONArray();catalogStatus="";lastRoute="";catalogLoading=false;pendingCommand=null;pendingChatReminder=null;reminderClarification=null;awaitingChatPermission=false;clearDelegation();loadConversation();if(tts!=null)tts.stop();show(4);}
     private void notice(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     @Override protected void onDestroy(){managedTimer.removeCallbacksAndMessages(null);requestGeneration++;if(chatRequest!=null){chatRequest.cancel();chatRequest=null;}if(providerProbe!=null){providerProbe.cancel();providerProbe=null;}if(managedLogin!=null){managedLogin.cancel();managedLogin=null;}if(login!=null)login.close();worker.shutdownNow();if(tts!=null)tts.shutdown();super.onDestroy();}
 }

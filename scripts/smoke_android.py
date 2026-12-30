@@ -8,8 +8,13 @@ def adb(*args):
 def dump():
     for _ in range(4):
         try:
-            adb("shell","uiautomator","dump","/sdcard/nexora.xml")
-            return ET.fromstring(adb("shell","cat","/sdcard/nexora.xml"))
+            # uiautomator can exit zero on a null root; never reuse stale XML.
+            adb("shell","rm","-f","/sdcard/nexora.xml")
+            result=adb("shell","uiautomator","dump","/sdcard/nexora.xml")
+            if b"ERROR:" in result:time.sleep(1);continue
+            root=ET.fromstring(adb("shell","cat","/sdcard/nexora.xml"))
+            if not list(root.iter("node")):time.sleep(1);continue
+            return root
         except (subprocess.SubprocessError,ET.ParseError):time.sleep(1)
     raise RuntimeError("No UI hierarchy")
 def choose(label,scroll=False):
