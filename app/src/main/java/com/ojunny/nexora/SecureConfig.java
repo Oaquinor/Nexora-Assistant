@@ -53,13 +53,19 @@ final class SecureConfig {
         c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));
         return new String(c.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),StandardCharsets.UTF_8);
     }
-    void save(String origin,String model,String name,String token,boolean speak)throws Exception{
+    String savedAccountId(){return prefs.getString("managed_account_id","");}
+    void bindVerifiedAccount(String id)throws Exception{
+        if(!ManagedAccountLogin.opaque(id)||!paired()||!prefs.edit().putString("managed_account_id",id).commit())throw new IllegalStateException("No se guardó la identidad verificada.");
+    }
+    void save(String origin,String model,String name,String token,boolean speak)throws Exception{save(origin,model,name,token,speak,"");}
+    void save(String origin,String model,String name,String token,boolean speak,String accountId)throws Exception{
         String url=Endpoint.parse(origin).toString();
         String m=Endpoint.model(model);
         if(token.trim().isEmpty()||token.length()>2048||token.contains("\r")||token.contains("\n"))throw new IllegalArgumentException("Introduce el token de conexión.");
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());
         String encrypted=Base64.encodeToString(c.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(c.doFinal(token.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
-        if(!prefs.edit().putString("origin",url).putString("model",m).putString("name",name.trim().isEmpty()?"Nexora":name.trim().substring(0,Math.min(name.trim().length(),32))).putString("token",encrypted).putBoolean("speak",speak).commit())throw new IllegalStateException("No se guardó la configuración.");
+        if(!accountId.isEmpty()&&!ManagedAccountLogin.opaque(accountId))throw new IllegalArgumentException("Identidad de cuenta inválida.");
+        if(!prefs.edit().putString("managed_account_id",accountId).putString("origin",url).putString("model",m).putString("name",name.trim().isEmpty()?"Nexora":name.trim().substring(0,Math.min(name.trim().length(),32))).putString("token",encrypted).putBoolean("speak",speak).commit())throw new IllegalStateException("No se guardó la configuración.");
     }
     void disconnect(){prefs.edit().clear().apply();}
 }

@@ -38,6 +38,11 @@ class PrivatePC(unittest.TestCase):
         self.assertEqual({"status","token"},set(session))
         self.assertEqual(410,self.owner.post("/v1/auth/complete",json=payload).status_code)
         auth={"Authorization":"Bearer "+session["token"]}
+        status=self.owner.get("/v1/session/status",headers=auth)
+        self.assertEqual(200,status.status_code)
+        self.assertEqual({"account_id","expires_in"},set(status.json()))
+        self.assertEqual(403,self.stranger.get("/v1/session/status",headers=auth).status_code)
+        self.assertEqual(403,self.forged.get("/v1/session/status",headers=auth).status_code)
         self.assertEqual(403,self.stranger.get("/v1/models",headers=auth).status_code)
         self.assertEqual(403,self.forged.get("/v1/models",headers=auth).status_code)
         self.assertEqual(403,self.owner.get("/v1/models",headers={**auth,"Tailscale-User-Login":"other@example.invalid"}).status_code)

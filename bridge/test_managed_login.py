@@ -98,6 +98,28 @@ class ManagedLogin(unittest.TestCase):
         session=self.login(self.a,"a")
         self.now+=SESSION_TTL+1
         self.assertEqual(401,self.a.get("/health",headers={"Authorization":"Bearer "+session}).status_code)
+    def test_expiry_relogin_same_opaque_identity_and_revocation(self):
+        def status(client,session):
+            return client.get("/v1/session/status",headers={"Authorization":"Bearer "+session})
+        old=self.login(self.a,"a");first=status(self.a,old)
+        self.assertEqual(200,first.status_code)
+        self.assertEqual({"account_id","expires_in"},set(first.json()))
+        self.assertEqual(SESSION_TTL,first.json()["expires_in"])
+        account=first.json()["account_id"]
+        self.assertNotEqual(A,account);self.assertNotEqual(old,account)
+        self.assertEqual(401,self.a.get("/v1/session/status").status_code)
+        b=self.login(self.b,"b")
+        self.assertNotEqual(account,status(self.b,b).json()["account_id"])
+        self.now+=SESSION_TTL
+        self.assertEqual(401,status(self.a,old).status_code)
+        fresh=self.login(self.a,"a")
+        self.assertNotEqual(old,fresh)
+        self.assertEqual(account,status(self.a,fresh).json()["account_id"])
+        self.assertEqual(401,status(self.a,old).status_code)
+        self.assertEqual(200,self.a.post("/v1/session/revoke",headers={"Authorization":"Bearer "+fresh}).status_code)
+        self.assertEqual(401,status(self.a,fresh).status_code)
+        self.assertEqual([],self.up,"identity status must not consult model")
+        self.assertEqual(account,status(self.a,self.login(self.a,"a")).json()["account_id"])
     def test_routes_prevent_shared_bridge_or_secret(self):
         for routes in ({A:{"origin":"https://example.com","token":"a"*43}}, {A:{"origin":"http://127.0.0.1:1","token":"a"*43},B:{"origin":"http://127.0.0.1:1","token":"b"*43}}, {A:{"origin":"http://127.0.0.1:1","token":"a"*43},B:{"origin":"http://127.0.0.1:2","token":"a"*43}}):
             with self.assertRaises(ValueError):Routes(routes)

@@ -29,8 +29,8 @@ import org.json.*;
  */
 public final class DelegationInstrumentation extends Instrumentation {
     Activity activity;
-    Class<?> planClass;
-    @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+    Class<?> planClass;boolean managedSessionQa;
+    @Override public void onCreate(Bundle args){super.onCreate(args);managedSessionQa=args!=null&&"true".equals(args.getString("managedSessionQa"));start();}
     private static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
     private void step(Runnable runnable){runOnMainSync(runnable);SystemClock.sleep(250);}
     private void progress(String stage){android.util.Log.i("NexoraDelegationQA",stage);Bundle b=new Bundle();b.putString("stream",stage+"\n");sendStatus(0,b);}
@@ -135,6 +135,53 @@ public final class DelegationInstrumentation extends Instrumentation {
             check(!(Boolean)send.invoke(store,id,action)&&delivered[0]==0,"Revoked contextual result executed an action");
         }finally{stop.invoke(store);enabled.invoke(store,false);}
     }
+    private Object member(String name)throws Exception{Field f=activity.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(activity);}
+    private static Object call(Object target,String method,Class<?>[] params,Object... arguments)throws Exception{
+        Method m=target.getClass().getDeclaredMethod(method,params);m.setAccessible(true);return m.invoke(target,arguments);
+    }
+    private void managedSessionScenario()throws Exception{
+        // Only the separate CI instrumentation supplies a synthetic authenticated response.
+        // The actual backend status/expiry check is independently exercised through Python HTTP tests.
+        ClassLoader cl=activity.getClassLoader();
+        Class<?> verified=Class.forName("com.ojunny.nexora.ManagedSession$Verified",true,cl);
+        Class<?> state=Class.forName("com.ojunny.nexora.ManagedSession$State",true,cl);
+        Constructor<?> create=verified.getDeclaredConstructor(String.class,int.class);create.setAccessible(true);
+        Method apply=activity.getClass().getDeclaredMethod("applyManagedState",state,verified);apply.setAccessible(true);
+        Field r=state.getField("READY"),o=state.getField("OFFLINE"),expiredField=state.getField("EXPIRED");r.setAccessible(true);o.setAccessible(true);expiredField.setAccessible(true);Object ready=r.get(null),offline=o.get(null),expired=expiredField.get(null);
+        final String origin="https://nexora-fixture.private-test.ts.net",a="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",b="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        Object config=member("config"),store=member("tasks"),reminder=member("reminders");
+        long due=System.currentTimeMillis()+1200000L;
+        String id=(String)call(store,"add",new Class<?>[]{String.class},"QA recordar mañana");
+        check((Boolean)call(reminder,"schedule",new Class<?>[]{String.class,long.class},id,due),"No actual reminder scheduled");
+        final Class<?>[] saveParams={String.class,String.class,String.class,String.class,boolean.class,String.class};
+        Runnable assertPrivate=()->check(hasText(activity.getWindow().getDecorView(),"QA conversación de cuenta A"),"Expected history for verified A");
+        Runnable assertLocked=()->check(!hasText(activity.getWindow().getDecorView(),"QA conversación de cuenta A"),"Private history leaked");
+        step(()->{try{
+            call(config,"save",saveParams,origin,"openclaw/default","Nexora","ttttttttttttttttttttttttttttttttttttttttttt",false,a);
+            call(config,"markManaged",new Class<?>[]{});
+            apply.invoke(activity,ready,create.newInstance(a,60));
+            call(activity,"append",new Class<?>[]{String.class,String.class},"user","QA conversación de cuenta A");
+            call(activity,"append",new Class<?>[]{String.class,String.class},"assistant","QA respuesta A");
+        }catch(Exception e){throw new AssertionError(e);}});
+        step(assertPrivate);screenshot("managed-active");
+        step(()->{try{apply.invoke(activity,offline,null);}catch(Exception e){throw new AssertionError(e);}});
+        step(assertLocked);awaitText("No hay conexión con tu PC");screenshot("managed-offline");
+        step(()->{try{apply.invoke(activity,ready,create.newInstance(a,1));}catch(Exception e){throw new AssertionError(e);}});
+        awaitText("Sesión vencida o revocada");step(assertLocked);screenshot("managed-expired");
+        // A fresh token with the SAME authenticated opaque account must reopen its encrypted record.
+        step(()->{try{call(config,"save",saveParams,origin,"openclaw/default","Nexora","uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",false,a);
+            apply.invoke(activity,ready,create.newInstance(a,60));}catch(Exception e){throw new AssertionError(e);}});
+        step(assertPrivate);screenshot("managed-restored");
+        // A different authenticated account, even at the same origin, cannot read A.
+        step(()->{try{call(config,"save",saveParams,origin,"openclaw/default","Nexora","vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",false,b);
+            apply.invoke(activity,ready,create.newInstance(b,60));}catch(Exception e){throw new AssertionError(e);}});
+        step(assertLocked);screenshot("managed-other-account");
+        step(()->{try{apply.invoke(activity,expired,null);}catch(Exception e){throw new AssertionError(e);}});
+        step(assertLocked);
+        check(tasks().length()==1,"Session changes deleted or duplicated local tasks");
+        check(getTargetContext().getSharedPreferences("task_reminders",Context.MODE_PRIVATE).getLong("due_"+id,0)==due,"Local reminder changed");
+        assertAlarmManager();
+    }
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -142,6 +189,7 @@ public final class DelegationInstrumentation extends Instrumentation {
             check((ctx.getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0,"Refusing non-debug target");
             Intent launch=new Intent().setClassName(ctx.getPackageName(),"com.ojunny.nexora.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             progress("QA: launch target");activity=startActivitySync(launch);SystemClock.sleep(400);progress("QA: target launched");
+            if(managedSessionQa){managedSessionScenario();result.putString("stream","PASS: managed session UI locks on expiry/offline, same account resumes, other account isolated, actual local reminder retained. Synthetic authenticated response; HTTP tested independently.\n");finish(Activity.RESULT_OK,result);return;}
             planClass=Class.forName("com.ojunny.nexora.DelegationPlan",true,activity.getClassLoader());
             check(tasks().length()==0,"Expected a fresh disposable test profile");
             String due=ZonedDateTime.now().plusMinutes(20).toOffsetDateTime().toString();

@@ -134,6 +134,14 @@ def create_app(origin,store,identity,routes,upstream=None,private_owner=None):
         if status=="ready":return response(200,{"status":"ready","token":session})
         return response(200 if status in ("pending","pending_activation","denied") else 410,{"status":status})
 
+    @app.get("/v1/session/status")
+    async def session_status(request:Request):
+        value=auth(request)
+        details=await run_in_threadpool(store.session_details,value) if value else None
+        if details is None or details["expires_in"]<=0 or not routes.provisioned(details["subject"]):
+            return response(401,{"error":"unauthorized"})
+        return response(200,{"account_id":details["account_id"],"expires_in":details["expires_in"]})
+
     @app.post("/v1/session/revoke")
     async def revoke(request:Request):
         value=auth(request)

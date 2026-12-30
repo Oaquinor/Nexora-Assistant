@@ -38,6 +38,10 @@ jobs:
         run: |
           gradle --no-daemon :app:assembleDebug -PnexoraManagedOrigin=https://nexora.example
           gradle --no-daemon :app:assembleDebug -PnexoraManagedOrigin=https://nexora-fixture.private-test.ts.net -PnexoraPrivatePilot=true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nexora-Managed-Session-TEST-ONLY
+          path: app/build/outputs/apk/debug/app-debug.apk
       - name: Build separate delegation instrumentation
         run: gradle --no-daemon :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
@@ -261,6 +265,10 @@ jobs:
         with:
           name: Nexora-Delegation-Instrumentation-TEST-ONLY
           path: delegation-test
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nexora-Managed-Session-TEST-ONLY
+          path: managed-test
       - name: Set isolated emulator directories
         run: |
           echo "ANDROID_AVD_HOME=$RUNNER_TEMP/nexora-avd" >> "$GITHUB_ENV"
@@ -310,6 +318,16 @@ jobs:
           adb exec-out run-as com.ojunny.nexora.preview16 cat files/delegation-review.png > smoke-results/delegation-review.png
           adb exec-out run-as com.ojunny.nexora.preview16 cat files/delegation-result.png > smoke-results/delegation-result.png
           adb exec-out run-as com.ojunny.nexora.preview16 cat files/calendar-agenda.png > smoke-results/calendar-agenda.png
+          # Same CI key; replace disposable fixture data only after prior evidence was copied.
+          adb install -r managed-test/app-debug.apk
+          adb shell pm clear com.ojunny.nexora.preview16
+          adb shell pm grant com.ojunny.nexora.preview16 android.permission.POST_NOTIFICATIONS
+          timeout 180 adb shell am instrument -w -r -e managedSessionQa true com.ojunny.nexora.preview16.test/com.ojunny.nexora.qa.DelegationInstrumentation | tee managed-session-result.txt
+          grep -F 'PASS: managed session UI locks' managed-session-result.txt
+          grep -E '^INSTRUMENTATION_CODE: -1[[:space:]]*$' managed-session-result.txt
+          for screen in managed-active managed-offline managed-expired managed-restored managed-other-account; do
+            adb exec-out run-as com.ojunny.nexora.preview16 cat files/$screen.png > smoke-results/$screen.png
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -318,6 +336,7 @@ jobs:
             smoke-results
             emulator.log
             delegation-result.txt
+            managed-session-result.txt
           if-no-files-found: ignore
 
   proactive-followup-smoke:

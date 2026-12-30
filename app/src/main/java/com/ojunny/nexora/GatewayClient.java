@@ -12,6 +12,19 @@ final class GatewayClient {
     static JSONObject health(String origin,String token)throws Exception{
         return request(origin,"/health",token,null);
     }
+    static ManagedSession.Verified sessionStatus(String origin,String token)throws Exception{
+        HttpURLConnection c=(HttpURLConnection)Endpoint.parse(origin).resolve("/v1/session/status").toURL().openConnection();
+        try{
+            c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);
+            c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Accept","application/json");
+            ManagedSession.State state=ManagedSession.classify(c.getResponseCode());
+            if(state!=ManagedSession.State.READY)throw new ManagedSession.AccessException(state,BuildConfig.NEXORA_PRIVATE_PILOT);
+            try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){if(out.size()+n>4096)throw new IOException("Estado de sesión inválido.");out.write(b,0,n);}
+                return ManagedSession.parse(new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8)));
+            }
+        }finally{c.disconnect();}
+    }
     static JSONObject models(String origin,String token)throws Exception{return request(origin,"/v1/models",token,null);}
     static void revoke(String origin,String token)throws Exception{
         request(origin,"/v1/session/revoke",token,new JSONObject());

@@ -31,6 +31,11 @@ final class ConversationVault {
         String value=Base64.getEncoder().encodeToString(c.getIV())+":"+Base64.getEncoder().encodeToString(c.doFinal(transcript.encode().toString().getBytes(StandardCharsets.UTF_8)));
         if(!prefs.edit().putString(scope,value).commit())throw new IllegalStateException("No se pudo guardar el historial local.");
     }
+    /** Called only when the server has verified the live legacy token's identity. */
+    void migrateVerified(String oldScope,String newScope)throws Exception{
+        if(oldScope.equals(newScope)||oldScope.isEmpty()||newScope.isEmpty()||!enabled())return;
+        if(prefs.contains(oldScope)&&!prefs.contains(newScope)){write(newScope,read(oldScope));clear(oldScope);}
+    }
     void clear(String scope){if(!scope.isEmpty())prefs.edit().remove(scope).commit();}
     void clearAll(){SharedPreferences.Editor e=prefs.edit();for(String k:prefs.getAll().keySet())if(k.startsWith("record_"))e.remove(k);e.commit();}
 }

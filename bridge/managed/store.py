@@ -30,6 +30,7 @@ class Store:
               status TEXT NOT NULL, subject TEXT);
             CREATE TABLE IF NOT EXISTS enrollment(subject TEXT PRIMARY KEY, first_seen INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, subject TEXT NOT NULL, expires INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS account_ids(subject TEXT PRIMARY KEY, opaque_id TEXT UNIQUE NOT NULL);
             """)
     @contextmanager
     def write(self):
@@ -109,6 +110,16 @@ class Store:
             self.clean(db)
             row=db.execute("SELECT subject FROM sessions WHERE hash=?",(digest(value),)).fetchone()
             return row["subject"] if row else None
+    def session_details(self,value):
+        """Only a live bearer may retrieve the random stable local-history identity."""
+        if not opaque(value):return None
+        with self.write() as db:
+            self.clean(db)
+            row=db.execute("SELECT subject,expires FROM sessions WHERE hash=?",(digest(value),)).fetchone()
+            if not row:return None
+            db.execute("INSERT OR IGNORE INTO account_ids(subject,opaque_id) VALUES(?,?)",(row["subject"],token()))
+            alias=db.execute("SELECT opaque_id FROM account_ids WHERE subject=?",(row["subject"],)).fetchone()[0]
+            return {"subject":row["subject"],"account_id":alias,"expires_in":row["expires"]-self.now()}
     def revoke(self,value):
         if not opaque(value):return False
         with self.write() as db:return db.execute("DELETE FROM sessions WHERE hash=?",(digest(value),)).rowcount==1
